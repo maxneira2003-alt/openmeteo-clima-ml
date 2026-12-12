@@ -1,13 +1,13 @@
-# Arquitectura ML (`openmeteo-clima-ml`)
+# Arquitectura ML (`openmeteo-clima-ml` — ClimaLab Sudamérica)
 
 ## 1. Diseño por capas (inspirado en MOS operativo)
 
-1. **`config.py`:** centraliza rutas, estaciones chilenas (`antofagasta`, `santiago`, `temuco`, `punta_arenas`, incluyendo latitud, longitud y elevación), 15 variables diarias de Open-Meteo, 58 variables predictoras (`FEATURE_COLUMNS`) y umbrales de eventos extremos.
-2. **`extract.py`:** consulta `archive-api.open-meteo.com` (3 años) y `api.open-meteo.com/v1/forecast` (`past_days=21`, `forecast_days=1`) validando estructura y alineación de series.
+1. **`config.py`:** centraliza rutas, catálogo de **14 estaciones de Sudamérica** (`caracas`, `bogota`, `quito`, `lima`, `la_paz`, `brasilia`, `sao_paulo`, `asuncion`, `antofagasta`, `santiago`, `buenos_aires`, `montevideo`, `temuco`, `punta_arenas`, incluyendo país, latitud, longitud, elevación y zona horaria), 15 variables diarias de Open-Meteo, 58 variables predictoras (`FEATURE_COLUMNS`) y umbrales de eventos extremos.
+2. **`extract.py`:** consulta `archive-api.open-meteo.com` (3 años en lotes multi-coordenada con reintento automático ante `HTTP 429`) y `api.open-meteo.com/v1/forecast` (`past_days=21`, `forecast_days=1`, en 1 sola llamada batch para las 14 estaciones) validando estructura y alineación de series.
 3. **`features.py`:** construye `dataset_ml.csv` por ciudad sin fuga de datos, reutilizando la misma función `build_feature_frame(..., include_targets=False)` en inferencia en vivo.
 4. **`train.py`:** ejecuta **4 iteraciones** con división estrictamente cronológica (`Train-Fit` → `Validación estacional` → `Holdout Test`), entrena modelos de regresión, intervalos cuantílicos `P10–P90` con calibración conformal **CQR**, clasificador principal optimizado con `TimeSeriesSplit` OOF y clasificadores individuales por amenaza (`heat`, `frost`, `rain`), generando `models/*.joblib`, `models/metrics.json` y `models/diagnostics.json`.
-5. **`predict.py`:** carga los artefactos entrenados, entrega predicción puntual + banda `P10–P90` + desglose por amenaza y expone `simulate_what_if` para análisis de sensibilidad interactivo.
-6. **`ui_charts.py` + `app.py` + `run_app.py`:** interfaz web **ClimaLab Chile** con tema luminoso atmosférico y 2 pestañas especializadas (`Clima y Pronóstico` y `Motor ML y Diagnóstico`).
+5. **`predict.py`:** carga los artefactos entrenados y entrega pronóstico puntual `D+1` + banda `P10–P90` + desglose por amenaza tanto para una ciudad (`predict_city`) como en lote continental (`predict_all_cities`).
+6. **`ui_charts.py` + `app.py` + `run_app.py`:** interfaz web **ClimaLab Sudamérica** con tema luminoso atmosférico y 2 pestañas especializadas (`Clima y Pronóstico` y `Motor ML y Diagnóstico`).
 
 ## 2. Variables físicas y temporales (58 features, cero fuga)
 

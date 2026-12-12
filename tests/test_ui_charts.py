@@ -9,7 +9,6 @@ from clima_ml.predict import predict_next_day
 from clima_ml.train import train_and_evaluate
 from clima_ml.ui_charts import (
     build_calibration_chart,
-    build_chile_stations_map,
     build_chronological_split_chart,
     build_confusion_matrix_figure,
     build_feature_importance_chart,
@@ -20,6 +19,7 @@ from clima_ml.ui_charts import (
     build_reg_residuals_by_city_chart,
     build_risk_gauge,
     build_roc_pr_curves_chart,
+    build_stations_map,
     build_synoptic_meteogram,
 )
 
@@ -58,7 +58,7 @@ def test_all_weather_and_ml_engine_charts_build_cleanly(
         == 1
     )
     assert len(build_hazard_breakdown_chart(pred["hazard_probabilities"]).data) == 1
-    assert len(build_chile_stations_map([pred]).data) == 1
+    assert len(build_stations_map([pred]).data) == 1
     assert (
         len(build_synoptic_meteogram(pd.DataFrame(pred["recent_series"]), pred).data)
         >= 4

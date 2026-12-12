@@ -1,4 +1,4 @@
-"""Configuracion central, variables atmosfericas y reglas de eventos extremos."""
+"""Configuracion central, estaciones de Sudamerica y reglas de eventos extremos."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +25,7 @@ DEFAULT_TIMEOUT = 30
 DEFAULT_HISTORY_YEARS = 3
 ARCHIVE_LAG_DAYS = 2
 RECENT_PAST_DAYS = 21
-CHILE_TZ = "America/Santiago"
+DEFAULT_TZ = "America/Santiago"
 
 
 @dataclass(frozen=True)
@@ -34,43 +34,153 @@ class CityConfig:
 
     key: str
     display_name: str
+    country: str
     latitude: float
     longitude: float
     elevation_m: float
+    timezone: str
     climate_label: str
 
 
 CITIES: dict[str, CityConfig] = {
+    "caracas": CityConfig(
+        key="caracas",
+        display_name="Caracas",
+        country="Venezuela",
+        latitude=10.4806,
+        longitude=-66.9036,
+        elevation_m=900.0,
+        timezone="America/Caracas",
+        climate_label="Tropical de sabana",
+    ),
+    "bogota": CityConfig(
+        key="bogota",
+        display_name="Bogotá",
+        country="Colombia",
+        latitude=4.7110,
+        longitude=-74.0721,
+        elevation_m=2640.0,
+        timezone="America/Bogota",
+        climate_label="Andino subtropical de altura",
+    ),
+    "quito": CityConfig(
+        key="quito",
+        display_name="Quito",
+        country="Ecuador",
+        latitude=-0.1807,
+        longitude=-78.4678,
+        elevation_m=2850.0,
+        timezone="America/Guayaquil",
+        climate_label="Ecuatorial de montaña",
+    ),
+    "lima": CityConfig(
+        key="lima",
+        display_name="Lima",
+        country="Perú",
+        latitude=-12.0464,
+        longitude=-77.0428,
+        elevation_m=154.0,
+        timezone="America/Lima",
+        climate_label="Árido costero",
+    ),
+    "la_paz": CityConfig(
+        key="la_paz",
+        display_name="La Paz",
+        country="Bolivia",
+        latitude=-16.4897,
+        longitude=-68.1193,
+        elevation_m=3640.0,
+        timezone="America/La_Paz",
+        climate_label="Altiplánico frío",
+    ),
+    "brasilia": CityConfig(
+        key="brasilia",
+        display_name="Brasilia",
+        country="Brasil",
+        latitude=-15.7975,
+        longitude=-47.8919,
+        elevation_m=1172.0,
+        timezone="America/Sao_Paulo",
+        climate_label="Tropical de sabana",
+    ),
+    "sao_paulo": CityConfig(
+        key="sao_paulo",
+        display_name="São Paulo",
+        country="Brasil",
+        latitude=-23.5505,
+        longitude=-46.6333,
+        elevation_m=760.0,
+        timezone="America/Sao_Paulo",
+        climate_label="Subtropical húmedo",
+    ),
+    "asuncion": CityConfig(
+        key="asuncion",
+        display_name="Asunción",
+        country="Paraguay",
+        latitude=-25.2637,
+        longitude=-57.5759,
+        elevation_m=43.0,
+        timezone="America/Asuncion",
+        climate_label="Subtropical cálido",
+    ),
     "antofagasta": CityConfig(
         key="antofagasta",
         display_name="Antofagasta",
+        country="Chile",
         latitude=-23.6509,
         longitude=-70.3975,
         elevation_m=40.0,
+        timezone="America/Santiago",
         climate_label="Desértico costero",
     ),
     "santiago": CityConfig(
         key="santiago",
         display_name="Santiago",
+        country="Chile",
         latitude=-33.4489,
         longitude=-70.6693,
         elevation_m=570.0,
+        timezone="America/Santiago",
         climate_label="Mediterráneo semicontinental",
+    ),
+    "buenos_aires": CityConfig(
+        key="buenos_aires",
+        display_name="Buenos Aires",
+        country="Argentina",
+        latitude=-34.6037,
+        longitude=-58.3816,
+        elevation_m=25.0,
+        timezone="America/Argentina/Buenos_Aires",
+        climate_label="Templado pampeano",
+    ),
+    "montevideo": CityConfig(
+        key="montevideo",
+        display_name="Montevideo",
+        country="Uruguay",
+        latitude=-34.9011,
+        longitude=-56.1645,
+        elevation_m=43.0,
+        timezone="America/Montevideo",
+        climate_label="Templado oceánico",
     ),
     "temuco": CityConfig(
         key="temuco",
         display_name="Temuco",
+        country="Chile",
         latitude=-38.7359,
         longitude=-72.5904,
         elevation_m=114.0,
+        timezone="America/Santiago",
         climate_label="Templado lluvioso",
     ),
     "punta_arenas": CityConfig(
         key="punta_arenas",
         display_name="Punta Arenas",
+        country="Chile",
         latitude=-53.1638,
         longitude=-70.9171,
         elevation_m=37.0,
+        timezone="America/Santiago",
         climate_label="Subpolar oceánico",
     ),
 }

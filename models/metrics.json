@@ -1,11 +1,11 @@
 {
-  "trained_at_utc": "2026-12-12T15:54:07+00:00",
-  "dataset_rows": 4352,
+  "trained_at_utc": "2026-12-12T16:16:49+00:00",
+  "dataset_rows": 15232,
   "feature_count": 58,
-  "train_rows": 3480,
-  "train_fit_rows": 2260,
-  "val_rows": 1220,
-  "test_rows": 872,
+  "train_rows": 12180,
+  "train_fit_rows": 7910,
+  "val_rows": 4270,
+  "test_rows": 3052,
   "test_ratio": 0.2,
   "train_date_range": [
     "2023-12-18",
@@ -25,8 +25,18 @@
   ],
   "cities": [
     "antofagasta",
+    "asuncion",
+    "bogota",
+    "brasilia",
+    "buenos_aires",
+    "caracas",
+    "la_paz",
+    "lima",
+    "montevideo",
     "punta_arenas",
+    "quito",
     "santiago",
+    "sao_paulo",
     "temuco"
   ],
   "extreme_rules": {
@@ -34,93 +44,93 @@
     "frost_threshold_c": 0.0,
     "heavy_rain_mm": 20.0
   },
-  "extreme_rate_train": 0.0661,
-  "extreme_rate_test": 0.0917,
+  "extreme_rate_train": 0.0825,
+  "extreme_rate_test": 0.0727,
   "recommended_threshold": 0.22,
   "regression": {
     "target": "target_temp_max_next_day",
     "baseline_persistence": {
-      "mae": 1.825,
-      "rmse": 2.4869,
-      "r2": 0.8537
+      "mae": 1.6591,
+      "rmse": 2.3302,
+      "r2": 0.869
     },
     "models": {
       "ridge": {
-        "mae": 1.6355,
-        "rmse": 2.176,
-        "r2": 0.888
+        "mae": 1.4878,
+        "rmse": 2.0168,
+        "r2": 0.9019
       },
       "hist_gradient_boosting": {
-        "mae": 1.6327,
-        "rmse": 2.1771,
-        "r2": 0.8879
+        "mae": 1.4678,
+        "rmse": 2.011,
+        "r2": 0.9024
       },
       "extra_trees": {
-        "mae": 1.648,
-        "rmse": 2.2046,
-        "r2": 0.885
+        "mae": 1.4932,
+        "rmse": 2.0463,
+        "r2": 0.899
       },
       "ensemble_mos": {
-        "mae": 1.5952,
-        "rmse": 2.1356,
-        "r2": 0.8921
+        "mae": 1.4501,
+        "rmse": 1.9845,
+        "r2": 0.905
       }
     },
-    "winner": "ensemble_mos",
-    "interval_80_coverage": 0.7867,
-    "interval_80_avg_width_c": 5.25,
-    "cqr_margin_c": 0.448
+    "winner": "hist_gradient_boosting",
+    "interval_80_coverage": 0.8028,
+    "interval_80_avg_width_c": 4.81,
+    "cqr_margin_c": 0.257
   },
   "classification": {
     "target": "target_extreme_next_day",
     "baseline_persistence": {
-      "f1": 0.5342,
-      "precision": 0.5309,
-      "recall": 0.5375,
-      "roc_auc": 0.7448,
-      "pr_auc": 0.3278,
-      "brier": 0.086
+      "f1": 0.3829,
+      "precision": 0.3829,
+      "recall": 0.3829,
+      "roc_auc": 0.6672,
+      "pr_auc": 0.1915,
+      "brier": 0.0898
     },
     "models": {
       "logistic_regression": {
-        "f1": 0.3505,
-        "precision": 0.2311,
-        "recall": 0.725,
-        "roc_auc": 0.8522,
-        "pr_auc": 0.456,
-        "brier": 0.1573
+        "f1": 0.3101,
+        "precision": 0.199,
+        "recall": 0.7027,
+        "roc_auc": 0.836,
+        "pr_auc": 0.2598,
+        "brier": 0.1566
       },
       "hist_gradient_boosting": {
-        "f1": 0.4,
-        "precision": 0.7333,
-        "recall": 0.275,
-        "roc_auc": 0.8854,
-        "pr_auc": 0.5797,
-        "brier": 0.0562
+        "f1": 0.2867,
+        "precision": 0.5915,
+        "recall": 0.1892,
+        "roc_auc": 0.8844,
+        "pr_auc": 0.4043,
+        "brier": 0.053
       },
       "extra_trees": {
-        "f1": 0.3301,
-        "precision": 0.7391,
-        "recall": 0.2125,
-        "roc_auc": 0.9009,
-        "pr_auc": 0.5825,
-        "brier": 0.0578
+        "f1": 0.1746,
+        "precision": 0.7333,
+        "recall": 0.0991,
+        "roc_auc": 0.8869,
+        "pr_auc": 0.4448,
+        "brier": 0.052
       },
       "ensemble_mos": {
-        "f1": 0.32,
-        "precision": 0.8,
-        "recall": 0.2,
-        "roc_auc": 0.8946,
-        "pr_auc": 0.5927,
-        "brier": 0.0571
+        "f1": 0.197,
+        "precision": 0.619,
+        "recall": 0.1171,
+        "roc_auc": 0.8846,
+        "pr_auc": 0.41,
+        "brier": 0.0529
       },
       "extra_trees_optimizado": {
-        "f1": 0.5435,
-        "precision": 0.4808,
-        "recall": 0.625,
-        "roc_auc": 0.9009,
-        "pr_auc": 0.5825,
-        "brier": 0.0578
+        "f1": 0.4515,
+        "precision": 0.4246,
+        "recall": 0.482,
+        "roc_auc": 0.8869,
+        "pr_auc": 0.4448,
+        "brier": 0.052
       }
     },
     "winner": "extra_trees_optimizado",
@@ -134,17 +144,17 @@
       "description": "Variables básicas de temperatura, lluvia y viento con lags; Ridge + LogisticRegression balanceada (umbral fijo 0.50).",
       "feature_count": 24,
       "regression": {
-        "mae": 1.6722,
-        "rmse": 2.2383,
-        "r2": 0.8815
+        "mae": 1.5383,
+        "rmse": 2.1027,
+        "r2": 0.8933
       },
       "classification": {
-        "f1": 0.2857,
-        "precision": 0.1689,
-        "recall": 0.925,
-        "roc_auc": 0.7843,
-        "pr_auc": 0.2327,
-        "brier": 0.2434
+        "f1": 0.2497,
+        "precision": 0.1475,
+        "recall": 0.8108,
+        "roc_auc": 0.7813,
+        "pr_auc": 0.1732,
+        "brier": 0.2045
       }
     },
     {
@@ -153,55 +163,55 @@
       "description": "Incorpora presión superficial, tendencia barométrica, punto de rocío, humedad, nubosidad, radiación solar, ET0, ráfagas y anomalía 14d.",
       "feature_count": 58,
       "regression": {
-        "mae": 1.6374,
-        "rmse": 2.1766,
-        "r2": 0.8879
+        "mae": 1.4888,
+        "rmse": 2.0168,
+        "r2": 0.9019
       },
       "classification": {
-        "f1": 0.4821,
-        "precision": 0.4087,
-        "recall": 0.5875,
-        "roc_auc": 0.8665,
-        "pr_auc": 0.548,
-        "brier": 0.0808
+        "f1": 0.3974,
+        "precision": 0.2807,
+        "recall": 0.6802,
+        "roc_auc": 0.8814,
+        "pr_auc": 0.4069,
+        "brier": 0.1041
       }
     },
     {
       "iteration": 3,
       "name": "Iteración 3 — Ensemble MOS + Tuning + Cuantiles P10/P90",
-      "description": "Selección en validación cronológica: regresión=ensemble_mos, clasificación=extra_trees (probabilidades nativas, umbral 0.50) e intervalos cuantílicos P10–P90.",
+      "description": "Selección en validación cronológica: regresión=hist_gradient_boosting, clasificación=extra_trees (probabilidades nativas, umbral 0.50) e intervalos cuantílicos P10–P90.",
       "feature_count": 58,
       "regression": {
-        "mae": 1.5952,
-        "rmse": 2.1356,
-        "r2": 0.8921
+        "mae": 1.4678,
+        "rmse": 2.011,
+        "r2": 0.9024
       },
       "classification": {
-        "f1": 0.3301,
-        "precision": 0.7391,
-        "recall": 0.2125,
-        "roc_auc": 0.9009,
-        "pr_auc": 0.5825,
-        "brier": 0.0578
+        "f1": 0.1746,
+        "precision": 0.7333,
+        "recall": 0.0991,
+        "roc_auc": 0.8869,
+        "pr_auc": 0.4448,
+        "brier": 0.052
       }
     },
     {
       "iteration": 4,
       "name": "Iteración 4 — Calibración OOF (TimeSeriesSplit) + CQR + Umbral óptimo",
-      "description": "Re-entrenamiento en 100% train_full (3480 filas), margen conformal CQR (+-0.45 °C) y umbral óptimo (0.22) vía TimeSeriesSplit OOF sin tocar Test.",
+      "description": "Re-entrenamiento en 100% train_full (12180 filas), margen conformal CQR (+-0.26 °C) y umbral óptimo (0.22) vía TimeSeriesSplit OOF sin tocar Test.",
       "feature_count": 58,
       "regression": {
-        "mae": 1.5952,
-        "rmse": 2.1356,
-        "r2": 0.8921
+        "mae": 1.4678,
+        "rmse": 2.011,
+        "r2": 0.9024
       },
       "classification": {
-        "f1": 0.5435,
-        "precision": 0.4808,
-        "recall": 0.625,
-        "roc_auc": 0.9009,
-        "pr_auc": 0.5825,
-        "brier": 0.0578
+        "f1": 0.4515,
+        "precision": 0.4246,
+        "recall": 0.482,
+        "roc_auc": 0.8869,
+        "pr_auc": 0.4448,
+        "brier": 0.052
       }
     }
   ]

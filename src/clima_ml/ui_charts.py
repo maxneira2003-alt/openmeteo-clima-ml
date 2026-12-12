@@ -131,27 +131,28 @@ def build_hazard_breakdown_chart(hazard_probs: dict[str, float]) -> go.Figure:
     return _apply_daylight_layout(
         fig,
         height=210,
-        title="Desglose probabilístico por tipo de amenaza (D+1)",
+        title="Riesgo por tipo de amenaza (D+1)",
     )
 
 
-def build_chile_stations_map(station_predictions: list[dict[str, Any]]) -> go.Figure:
-    """Mapa interactivo de Chile comparando las 4 estaciones meteorologicas en vivo."""
+def build_stations_map(station_predictions: list[dict[str, Any]]) -> go.Figure:
+    """Mapa interactivo de Sudamerica comparando todas las estaciones en vivo."""
     if not station_predictions:
         return _apply_daylight_layout(
-            go.Figure(), height=480, title="Red de estaciones"
+            go.Figure(), height=500, title="Red de estaciones"
         )
 
     lats = [p["latitude"] for p in station_predictions]
     lons = [p["longitude"] for p in station_predictions]
     temps = [p["predicted_temp_max_c"] for p in station_predictions]
     labels = [
-        f"{p['city_display_name']}: {p['predicted_temp_max_c']:.1f} °C"
+        f"{p['city_display_name']} {p['predicted_temp_max_c']:.0f}°"
         for p in station_predictions
     ]
     hover = [
         (
-            f"<b>{p['city_display_name']}</b> ({p['climate_label']})<br>"
+            f"<b>{p['city_display_name']}, {p.get('country', '')}</b> "
+            f"({p['climate_label']})<br>"
             f"Temp. máx. D+1: <b>{p['predicted_temp_max_c']:.1f} °C</b><br>"
             f"Banda P10–P90: {p['predicted_temp_p10_c']:.1f} a {p['predicted_temp_p90_c']:.1f} °C<br>"
             f"Prob. extremo: {p['extreme_probability']:.1%} ({p['alert_level']})"
@@ -165,16 +166,16 @@ def build_chile_stations_map(station_predictions: list[dict[str, Any]]) -> go.Fi
             lon=lons,
             mode="markers+text",
             text=labels,
-            textposition="middle right",
-            textfont={"size": 12, "color": _PALETTE["slate"]},
+            textposition="top center",
+            textfont={"size": 11, "color": _PALETTE["slate"]},
             hovertext=hover,
             hoverinfo="text",
             marker={
-                "size": 18,
+                "size": 15,
                 "color": temps,
                 "colorscale": "RdYlBu_r",
                 "cmin": 5,
-                "cmax": 35,
+                "cmax": 36,
                 "showscale": True,
                 "colorbar": {"title": "°C D+1", "thickness": 14},
             },
@@ -183,13 +184,13 @@ def build_chile_stations_map(station_predictions: list[dict[str, Any]]) -> go.Fi
     fig.update_layout(
         map={
             "style": "open-street-map",
-            "center": {"lat": -38.5, "lon": -71.0},
-            "zoom": 3.1,
+            "center": {"lat": -23.5, "lon": -62.0},
+            "zoom": 1.75,
         },
-        height=480,
+        height=500,
         margin={"l": 0, "r": 0, "t": 40, "b": 0},
         title={
-            "text": "Red nacional — Pronóstico D+1 en las 4 estaciones",
+            "text": f"Red Sudamérica ({len(station_predictions)} estaciones · D+1)",
             "font": {"size": 15, "color": _PALETTE["slate"]},
         },
         paper_bgcolor="rgba(255,255,255,0)",
@@ -535,11 +536,12 @@ def build_chronological_split_chart(
         row=1,
         col=2,
     )
-    fig.update_layout(barmode="stack", legend={"orientation": "h", "y": -0.28})
+    fig.update_xaxes(tickangle=-35, row=1, col=2)
+    fig.update_layout(barmode="stack", legend={"orientation": "h", "y": -0.32})
     fig.update_yaxes(
         title_text="% días extremos", gridcolor=_PALETTE["grid"], row=1, col=2
     )
-    return _apply_daylight_layout(fig, height=340)
+    return _apply_daylight_layout(fig, height=380)
 
 
 def build_feature_importance_chart(
@@ -646,11 +648,12 @@ def build_reg_residuals_by_city_chart(test_points: list[dict[str, Any]]) -> go.F
             )
         )
     fig.add_hline(y=0.0, line_dash="dash", line_color=_PALETTE["heat"])
+    fig.update_xaxes(tickangle=-35)
     fig.update_yaxes(
         title="Error residual: Predicho - Real (°C)", gridcolor=_PALETTE["grid"]
     )
     return _apply_daylight_layout(
-        fig, height=390, title="Distribución de errores por estación"
+        fig, height=400, title="Distribución de errores por estación"
     )
 
 

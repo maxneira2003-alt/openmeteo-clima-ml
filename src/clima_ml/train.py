@@ -1036,7 +1036,7 @@ def train_and_evaluate(
         encoding="utf-8",
     )
     paths[6].write_text(
-        json.dumps(diagnostics, indent=2, ensure_ascii=False),
+        json.dumps(diagnostics, separators=(",", ":"), ensure_ascii=False),
         encoding="utf-8",
     )
 

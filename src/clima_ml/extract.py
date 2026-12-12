@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import math
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,12 +14,12 @@ import requests
 
 from clima_ml.config import (
     ARCHIVE_LAG_DAYS,
-    CHILE_TZ,
     CITIES,
     CORE_DAILY_API_VARIABLES,
     DAILY_API_VARIABLES,
     DEFAULT_HISTORY_YEARS,
     DEFAULT_TIMEOUT,
+    DEFAULT_TZ,
     OPENMETEO_ARCHIVE_URL,
     OPENMETEO_FORECAST_URL,
     RAW_DATA_DIR,
@@ -40,8 +41,8 @@ class InvalidResponseError(OpenMeteoError):
     """Error por respuesta no JSON o estructura diaria incompleta."""
 
 
-def _today_chile() -> date:
-    return datetime.now(ZoneInfo(CHILE_TZ)).date()
+def _today_default() -> date:
+    return datetime.now(ZoneInfo(DEFAULT_TZ)).date()
 
 
 def resolve_archive_date_range(
@@ -54,7 +55,7 @@ def resolve_archive_date_range(
     if isinstance(years, bool) or not isinstance(years, int) or years <= 0:
         raise ValueError("El parametro 'years' debe ser un entero positivo.")
 
-    ref_today = today if today is not None else _today_chile()
+    ref_today = today if today is not None else _today_default()
     resolved_end = (
         end_date
         if end_date is not None
@@ -111,39 +112,97 @@ def validate_daily_payload(payload: object) -> dict[str, Any]:
     return payload
 
 
+def _request_openmeteo_raw(
+    url: str,
+    params: dict[str, Any],
+    timeout: float = DEFAULT_TIMEOUT,
+    max_retries: int = 2,
+    retry_wait_seconds: float = 15.0,
+) -> Any:
+    """Ejecuta GET contra Open-Meteo con reintento controlado ante HTTP 429."""
+    if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("El parametro 'timeout' debe ser un numero positivo.")
+
+    logger.info("Consultando Open-Meteo (%s) con params=%s", url, params)
+    for attempt in range(max_retries + 1):
+        try:
+            response = requests.get(url, params=params, timeout=timeout)
+        except requests.Timeout as exc:
+            raise ApiRequestError(
+                f"Timeout al consultar Open-Meteo tras {timeout}s."
+            ) from exc
+        except requests.RequestException as exc:
+            raise ApiRequestError(
+                f"Error de red al consultar Open-Meteo: {exc}"
+            ) from exc
+
+        if response.status_code == 429 and attempt < max_retries:
+            wait_s = retry_wait_seconds * (attempt + 1)
+            logger.warning(
+                "Open-Meteo respondio HTTP 429 (rate limit); reintentando en %.0fs...",
+                wait_s,
+            )
+            time.sleep(wait_s)
+            continue
+
+        if response.status_code != 200:
+            snippet = (response.text or "")[:200].strip()
+            raise ApiRequestError(
+                f"Open-Meteo devolvio codigo HTTP {response.status_code}: {snippet}"
+            )
+
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise InvalidResponseError(
+                "La respuesta de Open-Meteo no es JSON valido."
+            ) from exc
+
+    raise ApiRequestError("Se excedio el numero maximo de reintentos en Open-Meteo.")
+
+
 def _request_openmeteo(
     url: str,
     params: dict[str, Any],
     timeout: float = DEFAULT_TIMEOUT,
 ) -> dict[str, Any]:
-    """Ejecuta una consulta GET contra Open-Meteo validando errores y esquema."""
-    if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
-        raise ValueError("El parametro 'timeout' debe ser un numero positivo.")
-
-    logger.info("Consultando Open-Meteo (%s) con params=%s", url, params)
-    try:
-        response = requests.get(url, params=params, timeout=timeout)
-    except requests.Timeout as exc:
-        raise ApiRequestError(
-            f"Timeout al consultar Open-Meteo tras {timeout}s."
-        ) from exc
-    except requests.RequestException as exc:
-        raise ApiRequestError(f"Error de red al consultar Open-Meteo: {exc}") from exc
-
-    if response.status_code != 200:
-        snippet = (response.text or "")[:200].strip()
-        raise ApiRequestError(
-            f"Open-Meteo devolvio codigo HTTP {response.status_code}: {snippet}"
-        )
-
-    try:
-        payload = response.json()
-    except ValueError as exc:
-        raise InvalidResponseError(
-            "La respuesta de Open-Meteo no es JSON valido."
-        ) from exc
-
+    """Ejecuta una consulta GET individual contra Open-Meteo validando el esquema."""
+    payload = _request_openmeteo_raw(url, params=params, timeout=timeout)
     return validate_daily_payload(payload)
+
+
+def _request_openmeteo_batch(
+    url: str,
+    city_keys: list[str],
+    base_params: dict[str, Any],
+    timeout: float = DEFAULT_TIMEOUT,
+) -> dict[str, dict[str, Any]]:
+    """Consulta multiples ciudades en una sola peticion HTTP batch de Open-Meteo."""
+    if len(city_keys) == 1:
+        cfg = CITIES[city_keys[0]]
+        params = {
+            **base_params,
+            "latitude": cfg.latitude,
+            "longitude": cfg.longitude,
+            "timezone": cfg.timezone,
+        }
+        return {city_keys[0]: _request_openmeteo(url, params=params, timeout=timeout)}
+
+    params = {
+        **base_params,
+        "latitude": ",".join(str(CITIES[k].latitude) for k in city_keys),
+        "longitude": ",".join(str(CITIES[k].longitude) for k in city_keys),
+        "timezone": ",".join(CITIES[k].timezone for k in city_keys),
+    }
+    raw_payload = _request_openmeteo_raw(url, params=params, timeout=timeout)
+    if not isinstance(raw_payload, list) or len(raw_payload) != len(city_keys):
+        raise InvalidResponseError(
+            "Respuesta batch inesperada de Open-Meteo para multiples ciudades."
+        )
+    return {
+        key: validate_daily_payload(item)
+        for key, item in zip(city_keys, raw_payload, strict=True)
+    }
 
 
 def _validate_city_key(city: str) -> str:
@@ -171,7 +230,7 @@ def fetch_city_archive(
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "daily": ",".join(DAILY_API_VARIABLES),
-        "timezone": CHILE_TZ,
+        "timezone": cfg.timezone,
     }
     return _request_openmeteo(OPENMETEO_ARCHIVE_URL, params=params, timeout=timeout)
 
@@ -200,9 +259,43 @@ def fetch_city_recent(
         "past_days": past_days,
         "forecast_days": forecast_days,
         "daily": ",".join(DAILY_API_VARIABLES),
-        "timezone": CHILE_TZ,
+        "timezone": cfg.timezone,
     }
     return _request_openmeteo(OPENMETEO_FORECAST_URL, params=params, timeout=timeout)
+
+
+def fetch_cities_recent_batch(
+    cities: list[str] | None = None,
+    past_days: int = RECENT_PAST_DAYS,
+    forecast_days: int = 1,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> dict[str, dict[str, Any]]:
+    """Descarga los ultimos dias de multiples ciudades en una sola peticion HTTP."""
+    selected = list(cities) if cities is not None else list(CITIES)
+    if not selected:
+        raise ValueError("Debe especificarse al menos una ciudad.")
+    for city in selected:
+        _validate_city_key(city)
+    if isinstance(past_days, bool) or not isinstance(past_days, int) or past_days < 7:
+        raise ValueError("El parametro 'past_days' debe ser un entero >= 7.")
+    if (
+        isinstance(forecast_days, bool)
+        or not isinstance(forecast_days, int)
+        or forecast_days < 0
+    ):
+        raise ValueError("El parametro 'forecast_days' debe ser un entero >= 0.")
+
+    base_params = {
+        "past_days": past_days,
+        "forecast_days": forecast_days,
+        "daily": ",".join(DAILY_API_VARIABLES),
+    }
+    return _request_openmeteo_batch(
+        OPENMETEO_FORECAST_URL,
+        city_keys=selected,
+        base_params=base_params,
+        timeout=timeout,
+    )
 
 
 def run_extract(
@@ -213,8 +306,9 @@ def run_extract(
     raw_dir: str | Path = RAW_DATA_DIR,
     timeout: float = DEFAULT_TIMEOUT,
     today: date | None = None,
+    batch_size: int = 7,
 ) -> Path:
-    """Descarga el historico de todas las ciudades configuradas y guarda JSON crudo."""
+    """Descarga el historico de las ciudades en lotes batch y guarda JSON crudo."""
     selected_cities = list(cities) if cities is not None else list(CITIES)
     if not selected_cities:
         raise ValueError("Debe especificarse al menos una ciudad.")
@@ -228,14 +322,31 @@ def run_extract(
         today=today,
     )
 
+    base_params = {
+        "start_date": resolved_start.isoformat(),
+        "end_date": resolved_end.isoformat(),
+        "daily": ",".join(DAILY_API_VARIABLES),
+    }
     city_payloads: dict[str, dict[str, Any]] = {}
-    for city in selected_cities:
-        city_payloads[city] = fetch_city_archive(
-            city=city,
-            start_date=resolved_start,
-            end_date=resolved_end,
-            timeout=timeout,
-        )
+    if batch_size <= 1:
+        for city in selected_cities:
+            city_payloads[city] = fetch_city_archive(
+                city=city,
+                start_date=resolved_start,
+                end_date=resolved_end,
+                timeout=timeout,
+            )
+    else:
+        for idx in range(0, len(selected_cities), batch_size):
+            chunk = selected_cities[idx : idx + batch_size]
+            city_payloads.update(
+                _request_openmeteo_batch(
+                    OPENMETEO_ARCHIVE_URL,
+                    city_keys=chunk,
+                    base_params=base_params,
+                    timeout=timeout,
+                )
+            )
 
     extracted_at = datetime.now(UTC).replace(microsecond=0)
     bundle = {
@@ -244,7 +355,7 @@ def run_extract(
             "extracted_at_utc": extracted_at.isoformat(),
             "start_date": resolved_start.isoformat(),
             "end_date": resolved_end.isoformat(),
-            "timezone": CHILE_TZ,
+            "timezone": "local_per_city",
             "cities": selected_cities,
             "variables": DAILY_API_VARIABLES,
         },
