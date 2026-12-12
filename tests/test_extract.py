@@ -26,7 +26,9 @@ def test_run_extract_success_creates_raw_bundle(
     daily_payload_factory,
 ) -> None:
     payload = daily_payload_factory(n_days=10)
-    mock_get = Mock(return_value=make_response(status_code=200, json_data=payload))
+    mock_get = Mock(
+        return_value=make_response(status_code=200, json_data=[payload, payload])
+    )
     monkeypatch.setattr("clima_ml.extract.requests.get", mock_get)
 
     out_path = run_extract(
@@ -40,7 +42,7 @@ def test_run_extract_success_creates_raw_bundle(
     saved = json.loads(out_path.read_text(encoding="utf-8"))
     assert set(saved["cities"].keys()) == {"santiago", "temuco"}
     assert saved["metadata"]["start_date"] == "2025-01-01"
-    assert mock_get.call_count == 2
+    assert mock_get.call_count == 1
 
 
 def test_fetch_city_recent_success(

@@ -1,4 +1,4 @@
-"""Capa de inferencia probabilistica, desglose de amenazas y simulacion What-If."""
+"""Capa de inferencia probabilistica y desglose de amenazas climaticas."""
 
 import argparse
 import json
@@ -13,7 +13,6 @@ import numpy as np
 import pandas as pd
 
 from clima_ml.config import (
-    CHILE_TZ,
     CITIES,
     CLF_MODEL_PATH,
     DEFAULT_TIMEOUT,
@@ -25,7 +24,11 @@ from clima_ml.config import (
     REG_Q10_MODEL_PATH,
     REG_Q90_MODEL_PATH,
 )
-from clima_ml.extract import OpenMeteoError, fetch_city_recent
+from clima_ml.extract import (
+    OpenMeteoError,
+    fetch_cities_recent_batch,
+    fetch_city_recent,
+)
 from clima_ml.features import (
     OPTIONAL_ATMOSPHERIC_COLUMNS,
     build_feature_frame,
@@ -115,8 +118,8 @@ def _load_artifact_bundle(
     }
 
 
-def _today_chile() -> date:
-    return datetime.now(ZoneInfo(CHILE_TZ)).date()
+def _today_in_tz(tz_name: str) -> date:
+    return datetime.now(ZoneInfo(tz_name)).date()
 
 
 def _extract_prob_class1(model: Any, x_row: pd.DataFrame) -> float:
@@ -222,7 +225,7 @@ def predict_next_day(
             timeout=timeout,
         )
         obs_df = city_daily_payload_to_dataframe(city, payload)
-        ref_today = today if today is not None else _today_chile()
+        ref_today = today if today is not None else _today_in_tz(CITIES[city].timezone)
         obs_df = obs_df.loc[obs_df["date"] <= ref_today.isoformat()].copy()
     else:
         obs_df = recent_df.copy()
@@ -272,6 +275,7 @@ def predict_next_day(
     return {
         "city": city,
         "city_display_name": city_cfg.display_name,
+        "country": city_cfg.country,
         "climate_label": city_cfg.climate_label,
         "latitude": city_cfg.latitude,
         "longitude": city_cfg.longitude,
@@ -284,49 +288,38 @@ def predict_next_day(
     }
 
 
-def simulate_what_if(
-    city: str,
-    recent_series: list[dict[str, Any]],
+def predict_all_cities(
     *,
-    delta_temp_max: float = 0.0,
-    delta_pressure_hpa: float = 0.0,
-    precip_today_mm: float | None = None,
-    cloud_cover_today_pct: float | None = None,
-    threshold: float = 0.50,
+    cities: list[str] | None = None,
+    threshold: float | None = None,
     reg_model_path: str | Path = REG_MODEL_PATH,
     clf_model_path: str | Path = CLF_MODEL_PATH,
-) -> dict[str, Any]:
-    """Perturba las condiciones del ultimo dia y recalcula la prediccion D+1 en vivo."""
-    obs_df = pd.DataFrame(recent_series)
-    obs_df["city"] = city
-    last_idx = obs_df.index[-1]
-
-    obs_df.loc[last_idx, "temp_max"] = (
-        float(obs_df.loc[last_idx, "temp_max"]) + delta_temp_max
+    past_days: int = RECENT_PAST_DAYS,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> list[dict[str, Any]]:
+    """Predice todas las estaciones en vivo usando una sola consulta batch a Open-Meteo."""
+    selected = list(cities) if cities is not None else list(CITIES)
+    batch_payloads = fetch_cities_recent_batch(
+        cities=selected,
+        past_days=past_days,
+        forecast_days=1,
+        timeout=timeout,
     )
-    if "temp_min" in obs_df.columns and pd.notna(obs_df.loc[last_idx, "temp_min"]):
-        obs_df.loc[last_idx, "temp_min"] = min(
-            float(obs_df.loc[last_idx, "temp_max"]) - 1.0,
-            float(obs_df.loc[last_idx, "temp_min"]) + delta_temp_max * 0.6,
+    results: list[dict[str, Any]] = []
+    for city_key in selected:
+        obs_df = city_daily_payload_to_dataframe(city_key, batch_payloads[city_key])
+        ref_today = _today_in_tz(CITIES[city_key].timezone)
+        obs_df = obs_df.loc[obs_df["date"] <= ref_today.isoformat()].copy()
+        results.append(
+            predict_next_day(
+                city=city_key,
+                threshold=threshold,
+                reg_model_path=reg_model_path,
+                clf_model_path=clf_model_path,
+                recent_df=obs_df,
+            )
         )
-    if "surface_pressure_hpa" in obs_df.columns and pd.notna(
-        obs_df.loc[last_idx, "surface_pressure_hpa"]
-    ):
-        obs_df.loc[last_idx, "surface_pressure_hpa"] = (
-            float(obs_df.loc[last_idx, "surface_pressure_hpa"]) + delta_pressure_hpa
-        )
-    if precip_today_mm is not None:
-        obs_df.loc[last_idx, "precipitation_sum"] = float(precip_today_mm)
-    if cloud_cover_today_pct is not None and "cloud_cover_pct" in obs_df.columns:
-        obs_df.loc[last_idx, "cloud_cover_pct"] = float(cloud_cover_today_pct)
-
-    return predict_next_day(
-        city=city,
-        threshold=threshold,
-        reg_model_path=reg_model_path,
-        clf_model_path=clf_model_path,
-        recent_df=obs_df,
-    )
+    return results
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -339,7 +332,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--city",
         choices=list(CITIES),
         default="santiago",
-        help="Ciudad chilena a predecir (por defecto: %(default)s).",
+        help="Ciudad sudamericana a predecir (por defecto: %(default)s).",
     )
     parser.add_argument(
         "--threshold",

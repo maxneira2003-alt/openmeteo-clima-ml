@@ -1,4 +1,4 @@
-"""Centro Meteorologico Inteligente y Laboratorio ML en Streamlit (Open-Meteo)."""
+"""Centro Meteorologico Inteligente de Sudamerica y Laboratorio ML (Open-Meteo)."""
 
 import html
 import json
@@ -27,13 +27,12 @@ from clima_ml.config import (
 from clima_ml.extract import OpenMeteoError
 from clima_ml.predict import (
     get_recommended_threshold,
+    predict_all_cities,
     predict_next_day,
-    simulate_what_if,
 )
 from clima_ml.ui_charts import (
     SECONDARY_METEO_OPTIONS,
     build_calibration_chart,
-    build_chile_stations_map,
     build_chronological_split_chart,
     build_confusion_matrix_figure,
     build_feature_importance_chart,
@@ -44,11 +43,12 @@ from clima_ml.ui_charts import (
     build_reg_residuals_by_city_chart,
     build_risk_gauge,
     build_roc_pr_curves_chart,
+    build_stations_map,
     build_synoptic_meteogram,
 )
 
 st.set_page_config(
-    page_title="ClimaLab Chile — Pronóstico MOS & Motor ML",
+    page_title="ClimaLab Sudamérica — Pronóstico MOS & Motor ML",
     page_icon="🌤️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -166,13 +166,10 @@ def _cached_prediction(city: str, threshold: float) -> dict[str, Any]:
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _cached_all_stations(threshold: float) -> list[dict[str, Any]]:
-    results: list[dict[str, Any]] = []
-    for city_key in CITIES:
-        try:
-            results.append(predict_next_day(city=city_key, threshold=threshold))
-        except (OpenMeteoError, FileNotFoundError, ValueError, OSError):
-            continue
-    return results
+    try:
+        return predict_all_cities(threshold=threshold)
+    except (OpenMeteoError, FileNotFoundError, ValueError, OSError):
+        return []
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -260,7 +257,7 @@ def _render_hero_banner(prediction: dict[str, Any]) -> None:
           <div class="hero-grid">
             <div>
               <span class="hero-badge">
-                ESTACIÓN {html.escape(prediction["city_display_name"].upper())} · {html.escape(prediction["climate_label"].upper())} · {prediction["elevation_m"]:.0f} m s.n.m.
+                ESTACIÓN {html.escape(prediction["city_display_name"].upper())}, {html.escape(prediction.get("country", "").upper())} · {html.escape(prediction["climate_label"].upper())} · {prediction["elevation_m"]:.0f} m s.n.m.
               </span>
               <h1 class="hero-city">Pronóstico D+1 — {html.escape(prediction["target_date"])}</h1>
               <div class="hero-sub">
@@ -357,15 +354,16 @@ def _render_weather_tab(
 
     with col_map:
         st.markdown(
-            "<span class='section-pill'>PANORAMA NACIONAL EN VIVO</span>",
+            "<span class='section-pill'>PANORAMA SUDAMÉRICA EN VIVO</span>",
             unsafe_allow_html=True,
         )
         all_stations = _cached_all_stations(threshold)
-        st.plotly_chart(build_chile_stations_map(all_stations), width="stretch")
+        st.plotly_chart(build_stations_map(all_stations), width="stretch")
 
     if all_stations:
         comp_rows = [
             {
+                "País": p.get("country", ""),
                 "Estación": p["city_display_name"],
                 "Clima": p["climate_label"],
                 "Hoy máx (°C)": p["latest_observed"]["temp_max"],
@@ -408,62 +406,6 @@ def _render_weather_tab(
         build_synoptic_meteogram(series_df, prediction, secondary_var=secondary_var),
         width="stretch",
     )
-
-    st.divider()
-    st.markdown(
-        "<span class='section-pill'>SIMULADOR INTERACTIVO DE SENSIBILIDAD (WHAT-IF)</span>",
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        "Ajustá las condiciones atmosféricas de **hoy** para explorar cómo responde "
-        "el motor MOS ante un frente frío, caída de presión o ingreso de aire cálido:"
-    )
-    obs = prediction["latest_observed"]
-    s1, s2, s3, s4 = st.columns(4)
-    delta_temp = s1.slider("Δ Temp. máxima hoy (°C)", -8.0, 8.0, 0.0, step=0.5)
-    delta_press = s2.slider("Δ Presión hoy (hPa)", -25.0, 25.0, 0.0, step=1.0)
-    default_rain = float(obs.get("precipitation_sum") or 0.0)
-    sim_rain = s3.slider(
-        "Lluvia hoy (mm)",
-        0.0,
-        50.0,
-        min(50.0, round(default_rain, 1)),
-        step=1.0,
-    )
-    default_cloud = float(obs.get("cloud_cover_pct") or 50.0)
-    sim_cloud = s4.slider(
-        "Nubosidad hoy (%)",
-        0.0,
-        100.0,
-        min(100.0, round(default_cloud, 0)),
-        step=5.0,
-    )
-
-    sim_pred = simulate_what_if(
-        city=city_key,
-        recent_series=prediction["recent_series"],
-        delta_temp_max=delta_temp,
-        delta_pressure_hpa=delta_press,
-        precip_today_mm=sim_rain,
-        cloud_cover_today_pct=sim_cloud,
-        threshold=threshold,
-    )
-    sc1, sc2, sc3, sc4 = st.columns(4)
-    sc1.metric(
-        "Temp. D+1 simulada",
-        f"{sim_pred['predicted_temp_max_c']:.1f} °C",
-        delta=f"{sim_pred['predicted_temp_max_c'] - prediction['predicted_temp_max_c']:+.2f} °C vs base",
-    )
-    sc2.metric(
-        "Banda P10–P90 simulada",
-        f"{sim_pred['predicted_temp_p10_c']:.1f} – {sim_pred['predicted_temp_p90_c']:.1f} °C",
-    )
-    sc3.metric(
-        "Prob. extremo simulada",
-        f"{sim_pred['extreme_probability']:.1%}",
-        delta=f"{(sim_pred['extreme_probability'] - prediction['extreme_probability']) * 100:+.1f} pp",
-    )
-    sc4.metric("Estado simulado", sim_pred["alert_level"])
 
 
 def _render_ml_engine_tab(
@@ -649,7 +591,7 @@ def _render_ml_engine_tab(
         "Inspeccionar cobertura de banda P10–P90 en Test por ciudad",
         options=list(CITIES),
         index=list(CITIES).index("santiago"),
-        format_func=lambda k: CITIES[k].display_name,
+        format_func=lambda k: f"{CITIES[k].display_name}, {CITIES[k].country}",
     )
     st.plotly_chart(
         build_quantile_band_sample_chart(reg_points, band_city),
@@ -711,11 +653,11 @@ def _render_ml_engine_tab(
 
 
 def render_app() -> None:
-    """Punto de entrada visual de ClimaLab Chile."""
+    """Punto de entrada visual de ClimaLab Sudamerica."""
     st.markdown(_CUSTOM_CSS, unsafe_allow_html=True)
 
     if not REG_MODEL_PATH.is_file() or not CLF_MODEL_PATH.is_file():
-        st.title("ClimaLab Chile — Pronóstico MOS & Motor ML")
+        st.title("ClimaLab Sudamérica — Pronóstico MOS & Motor ML")
         st.warning(
             "Todavía no existen modelos entrenados en `models/`. Ejecuta estos pasos "
             "antes de iniciar la interfaz:"
@@ -730,13 +672,15 @@ def render_app() -> None:
 
     rec_threshold = get_recommended_threshold(METRICS_PATH)
 
-    st.sidebar.markdown("## 🌤️ ClimaLab Chile")
-    st.sidebar.caption("Post-procesamiento MOS + ML sobre Open-Meteo")
+    st.sidebar.markdown("## 🌤️ ClimaLab Sudamérica")
+    st.sidebar.caption("Post-procesamiento MOS + ML · 14 estaciones (Open-Meteo)")
     city_key = st.sidebar.selectbox(
         "Estación meteorológica",
         options=list(CITIES),
         index=list(CITIES).index("santiago"),
-        format_func=lambda k: f"{CITIES[k].display_name} ({CITIES[k].climate_label})",
+        format_func=lambda k: (
+            f"{CITIES[k].display_name}, {CITIES[k].country} ({CITIES[k].climate_label})"
+        ),
     )
     threshold = st.sidebar.slider(
         "Umbral de probabilidad de Alerta",
