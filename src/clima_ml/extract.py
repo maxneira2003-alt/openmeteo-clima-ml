@@ -1,4 +1,4 @@
-"""Capa de extraccion de datos climaticos diarios desde Open-Meteo."""
+"""Capa de extraccion de variables atmosfericas diarias desde Open-Meteo."""
 
 import argparse
 import json
@@ -15,6 +15,7 @@ from clima_ml.config import (
     ARCHIVE_LAG_DAYS,
     CHILE_TZ,
     CITIES,
+    CORE_DAILY_API_VARIABLES,
     DAILY_API_VARIABLES,
     DEFAULT_HISTORY_YEARS,
     DEFAULT_TIMEOUT,
@@ -73,7 +74,7 @@ def resolve_archive_date_range(
 
 
 def validate_daily_payload(payload: object) -> dict[str, Any]:
-    """Verifica que el JSON de Open-Meteo contenga el bloque 'daily' completo."""
+    """Verifica que el JSON de Open-Meteo contenga el bloque 'daily' valido."""
     if not isinstance(payload, dict):
         raise InvalidResponseError(
             "La respuesta de Open-Meteo debe ser un objeto JSON."
@@ -92,12 +93,20 @@ def validate_daily_payload(payload: object) -> dict[str, Any]:
         )
 
     expected_len = len(times)
-    for var_name in DAILY_API_VARIABLES:
+    for var_name in CORE_DAILY_API_VARIABLES:
         series = daily.get(var_name)
         if not isinstance(series, list) or len(series) != expected_len:
             raise InvalidResponseError(
-                f"Variable diaria invalida o desalineada en Open-Meteo: {var_name!r}."
+                f"Variable diaria obligatoria invalida en Open-Meteo: {var_name!r}."
             )
+
+    for var_name in DAILY_API_VARIABLES:
+        if var_name in daily:
+            series = daily[var_name]
+            if not isinstance(series, list) or len(series) != expected_len:
+                raise InvalidResponseError(
+                    f"Variable atmosferica desalineada en Open-Meteo: {var_name!r}."
+                )
 
     return payload
 
@@ -150,7 +159,7 @@ def fetch_city_archive(
     end_date: date,
     timeout: float = DEFAULT_TIMEOUT,
 ) -> dict[str, Any]:
-    """Descarga el historico diario de una ciudad desde Open-Meteo Archive API."""
+    """Descarga el historico diario atmosferico de una ciudad desde Open-Meteo."""
     city_key = _validate_city_key(city)
     if start_date >= end_date:
         raise ValueError("start_date debe ser anterior a end_date.")
@@ -237,6 +246,7 @@ def run_extract(
             "end_date": resolved_end.isoformat(),
             "timezone": CHILE_TZ,
             "cities": selected_cities,
+            "variables": DAILY_API_VARIABLES,
         },
         "cities": city_payloads,
     }
@@ -253,9 +263,10 @@ def run_extract(
 
     total_days = sum(len(p["daily"]["time"]) for p in city_payloads.values())
     logger.info(
-        "Extraccion completada: %d ciudades, %d registros diarios -> %s",
+        "Extraccion completada: %d ciudades, %d registros diarios (%d variables) -> %s",
         len(city_payloads),
         total_days,
+        len(DAILY_API_VARIABLES),
         output_path,
     )
     return output_path
@@ -274,7 +285,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     """Construye el parser CLI para la extraccion historica."""
     parser = argparse.ArgumentParser(
         prog="python -m clima_ml.extract",
-        description="Descarga datos climaticos diarios historicos desde Open-Meteo.",
+        description="Descarga datos atmosfericos diarios historicos desde Open-Meteo.",
     )
     parser.add_argument(
         "--cities",

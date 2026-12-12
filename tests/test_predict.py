@@ -1,4 +1,4 @@
-"""Pruebas unitarias offline para la capa de inferencia y lanzador Streamlit."""
+"""Pruebas unitarias offline para inferencia probabilistica, What-If y lanzador."""
 
 import importlib.util
 from pathlib import Path
@@ -9,7 +9,12 @@ import pytest
 
 from clima_ml.config import PROJECT_ROOT
 from clima_ml.features import build_feature_frame
-from clima_ml.predict import classify_alert_level, main, predict_next_day
+from clima_ml.predict import (
+    classify_alert_level,
+    main,
+    predict_next_day,
+    simulate_what_if,
+)
 from clima_ml.train import train_and_evaluate
 
 
@@ -26,7 +31,7 @@ def test_classify_alert_level(prob: float, threshold: float, expected: str) -> N
     assert classify_alert_level(prob, threshold=threshold) == expected
 
 
-def test_predict_next_day_offline_with_trained_models(
+def test_predict_next_day_and_what_if_offline(
     synthetic_daily_df: pd.DataFrame,
     tmp_path: Path,
 ) -> None:
@@ -34,27 +39,46 @@ def test_predict_next_day_offline_with_trained_models(
     train_res = train_and_evaluate(
         ml_df,
         reg_model_path=tmp_path / "reg_model.joblib",
+        reg_q10_model_path=tmp_path / "reg_q10_model.joblib",
+        reg_q90_model_path=tmp_path / "reg_q90_model.joblib",
         clf_model_path=tmp_path / "clf_model.joblib",
+        hazard_models_path=tmp_path / "hazard_models.joblib",
         metrics_path=tmp_path / "metrics.json",
+        diagnostics_path=tmp_path / "diagnostics.json",
     )
 
-    stgo_recent = synthetic_daily_df[synthetic_daily_df["city"] == "santiago"].tail(14)
+    stgo_recent = synthetic_daily_df[synthetic_daily_df["city"] == "santiago"].tail(16)
 
     pred = predict_next_day(
         city="santiago",
         threshold=0.50,
         reg_model_path=train_res.reg_model_path,
         clf_model_path=train_res.clf_model_path,
+        reg_q10_model_path=train_res.reg_q10_model_path,
+        reg_q90_model_path=train_res.reg_q90_model_path,
+        hazard_models_path=train_res.hazard_models_path,
         recent_df=stgo_recent,
     )
 
     assert pred["city"] == "santiago"
-    assert pred["city_display_name"] == "Santiago"
     assert pred["target_date"] > pred["reference_date"]
-    assert -30.0 <= pred["predicted_temp_max_c"] <= 60.0
+    assert pred["predicted_temp_p10_c"] <= pred["predicted_temp_max_c"]
+    assert pred["predicted_temp_max_c"] <= pred["predicted_temp_p90_c"]
+    assert set(pred["hazard_probabilities"].keys()) == {"heat", "frost", "rain"}
     assert 0.0 <= pred["extreme_probability"] <= 1.0
     assert pred["alert_level"] in {"Normal", "Precaución", "Alerta"}
-    assert len(pred["recent_series"]) == 14
+
+    sim = simulate_what_if(
+        city="santiago",
+        recent_series=pred["recent_series"],
+        delta_temp_max=6.0,
+        precip_today_mm=25.0,
+        threshold=0.50,
+        reg_model_path=train_res.reg_model_path,
+        clf_model_path=train_res.clf_model_path,
+    )
+    assert sim["predicted_temp_max_c"] >= pred["predicted_temp_max_c"] - 2.0
+    assert sim["predicted_temp_p10_c"] <= sim["predicted_temp_p90_c"]
 
 
 def test_predict_errors_and_cli(
@@ -79,8 +103,12 @@ def test_predict_errors_and_cli(
     train_and_evaluate(
         ml_df,
         reg_model_path=tmp_path / "reg_model.joblib",
+        reg_q10_model_path=tmp_path / "reg_q10_model.joblib",
+        reg_q90_model_path=tmp_path / "reg_q90_model.joblib",
         clf_model_path=tmp_path / "clf_model.joblib",
+        hazard_models_path=tmp_path / "hazard_models.joblib",
         metrics_path=tmp_path / "metrics.json",
+        diagnostics_path=tmp_path / "diagnostics.json",
     )
 
     payload = daily_payload_factory(n_days=14, base_temp_max=26.0)

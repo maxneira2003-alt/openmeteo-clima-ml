@@ -72,7 +72,10 @@ def test_no_future_to_past_data_leakage(synthetic_daily_df: pd.DataFrame) -> Non
 
     # Ninguna columna de entrada (FEATURE_COLUMNS) del dia t puede cambiar
     for col in FEATURE_COLUMNS:
-        assert row_base[col] == row_pert[col], f"Fuga detectada en columna {col}"
+        v_base, v_pert = row_base[col], row_pert[col]
+        if pd.isna(v_base) and pd.isna(v_pert):
+            continue
+        assert v_base == v_pert, f"Fuga detectada en columna {col}"
 
     # Pero el target del dia t (que mira a t+1) si debe reflejar el cambio
     assert row_pert[REG_TARGET_COL] == 45.0
