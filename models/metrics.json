@@ -1,0 +1,70 @@
+{
+  "trained_at_utc": "2026-12-12T15:34:01+00:00",
+  "dataset_rows": 4352,
+  "train_rows": 3480,
+  "test_rows": 872,
+  "test_ratio": 0.2,
+  "train_date_range": [
+    "2023-12-18",
+    "2026-05-05"
+  ],
+  "test_date_range": [
+    "2026-05-06",
+    "2026-12-09"
+  ],
+  "cities": [
+    "antofagasta",
+    "punta_arenas",
+    "santiago",
+    "temuco"
+  ],
+  "extreme_rules": {
+    "heat_threshold_c": 33.0,
+    "frost_threshold_c": 0.0,
+    "heavy_rain_mm": 20.0
+  },
+  "extreme_rate_train": 0.0661,
+  "extreme_rate_test": 0.0917,
+  "regression": {
+    "target": "target_temp_max_next_day",
+    "baseline_persistence": {
+      "mae": 1.825,
+      "rmse": 2.4869
+    },
+    "models": {
+      "ridge": {
+        "mae": 1.6722,
+        "rmse": 2.2383
+      },
+      "hist_gradient_boosting": {
+        "mae": 1.718,
+        "rmse": 2.2604
+      }
+    },
+    "winner": "ridge"
+  },
+  "classification": {
+    "target": "target_extreme_next_day",
+    "baseline_persistence": {
+      "f1": 0.5342,
+      "precision": 0.5309,
+      "recall": 0.5375,
+      "roc_auc": 0.7448
+    },
+    "models": {
+      "logistic_regression": {
+        "f1": 0.2857,
+        "precision": 0.1689,
+        "recall": 0.925,
+        "roc_auc": 0.7843
+      },
+      "hist_gradient_boosting": {
+        "f1": 0.4016,
+        "precision": 0.2988,
+        "recall": 0.6125,
+        "roc_auc": 0.8531
+      }
+    },
+    "winner": "hist_gradient_boosting"
+  }
+}

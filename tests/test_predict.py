@@ -1,0 +1,106 @@
+"""Pruebas unitarias offline para la capa de inferencia y lanzador Streamlit."""
+
+import importlib.util
+from pathlib import Path
+from unittest.mock import Mock
+
+import pandas as pd
+import pytest
+
+from clima_ml.config import PROJECT_ROOT
+from clima_ml.features import build_feature_frame
+from clima_ml.predict import classify_alert_level, main, predict_next_day
+from clima_ml.train import train_and_evaluate
+
+
+@pytest.mark.parametrize(
+    ("prob", "threshold", "expected"),
+    [
+        (0.10, 0.50, "Normal"),
+        (0.35, 0.50, "Precaución"),
+        (0.50, 0.50, "Alerta"),
+        (0.85, 0.70, "Alerta"),
+    ],
+)
+def test_classify_alert_level(prob: float, threshold: float, expected: str) -> None:
+    assert classify_alert_level(prob, threshold=threshold) == expected
+
+
+def test_predict_next_day_offline_with_trained_models(
+    synthetic_daily_df: pd.DataFrame,
+    tmp_path: Path,
+) -> None:
+    ml_df = build_feature_frame(synthetic_daily_df, include_targets=True)
+    train_res = train_and_evaluate(
+        ml_df,
+        reg_model_path=tmp_path / "reg_model.joblib",
+        clf_model_path=tmp_path / "clf_model.joblib",
+        metrics_path=tmp_path / "metrics.json",
+    )
+
+    stgo_recent = synthetic_daily_df[synthetic_daily_df["city"] == "santiago"].tail(14)
+
+    pred = predict_next_day(
+        city="santiago",
+        threshold=0.50,
+        reg_model_path=train_res.reg_model_path,
+        clf_model_path=train_res.clf_model_path,
+        recent_df=stgo_recent,
+    )
+
+    assert pred["city"] == "santiago"
+    assert pred["city_display_name"] == "Santiago"
+    assert pred["target_date"] > pred["reference_date"]
+    assert -30.0 <= pred["predicted_temp_max_c"] <= 60.0
+    assert 0.0 <= pred["extreme_probability"] <= 1.0
+    assert pred["alert_level"] in {"Normal", "Precaución", "Alerta"}
+    assert len(pred["recent_series"]) == 14
+
+
+def test_predict_errors_and_cli(
+    synthetic_daily_df: pd.DataFrame,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    make_response,
+    daily_payload_factory,
+) -> None:
+    with pytest.raises(FileNotFoundError):
+        predict_next_day(
+            "santiago",
+            reg_model_path=tmp_path / "no_reg.joblib",
+            clf_model_path=tmp_path / "no_clf.joblib",
+            recent_df=synthetic_daily_df,
+        )
+
+    with pytest.raises(ValueError, match="Ciudad desconocida"):
+        predict_next_day("valdivia", recent_df=synthetic_daily_df)
+
+    ml_df = build_feature_frame(synthetic_daily_df, include_targets=True)
+    train_and_evaluate(
+        ml_df,
+        reg_model_path=tmp_path / "reg_model.joblib",
+        clf_model_path=tmp_path / "clf_model.joblib",
+        metrics_path=tmp_path / "metrics.json",
+    )
+
+    payload = daily_payload_factory(n_days=14, base_temp_max=26.0)
+    monkeypatch.setattr(
+        "clima_ml.extract.requests.get",
+        Mock(return_value=make_response(status_code=200, json_data=payload)),
+    )
+    assert main(["--city", "santiago", "--models-dir", str(tmp_path)]) == 0
+
+
+def test_run_app_launcher_command() -> None:
+    launcher_path = PROJECT_ROOT / "run_app.py"
+    spec = importlib.util.spec_from_file_location("run_app", launcher_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    cmd = module.build_streamlit_command(port=8504)
+    assert "streamlit" in cmd
+    assert "8504" in cmd
+    assert "--server.headless" in cmd
+    assert "true" in cmd

@@ -1,0 +1,21 @@
+# Bitácora del proyecto (`BITACORA.md`)
+
+## 2026-12-12 – Construcción completa del Proyecto Nivel 2 (`openmeteo-clima-ml`)
+
+### Lo implementado
+1. **Entorno y repositorio:** creación de `maxneira2003-alt/openmeteo-clima-ml` en GitHub, entorno `.venv` con Python 3.14 y dependencias congeladas en `requirements.txt`, más `.venv/Lib/site-packages/clima_ml.pth`.
+2. **Ingesta (`src/clima_ml/config.py`, `extract.py`):** soporte para 4 ciudades chilenas (`antofagasta`, `santiago`, `temuco`, `punta_arenas`) sobre Open-Meteo Archive API (3 años) y Forecast API (últimos 14 días para inferencia).
+3. **Ingeniería de variables (`src/clima_ml/features.py`):** rezagos (`1, 2, 3, 7`), promedios móviles (`3, 7`), estacionalidad `sin/cos`, validación de días calendario consecutivos y targets `D+1` sin fuga de datos.
+4. **Entrenamiento y evaluación (`src/clima_ml/train.py`):** split cronológico 80/20, comparación contra baseline de persistencia para regresión (`Ridge`, `HistGradientBoostingRegressor`) y clasificación (`LogisticRegression`, `HistGradientBoostingClassifier`), exportación de `.joblib` y `models/metrics.json`.
+5. **Inferencia y App Web (`src/clima_ml/predict.py`, `app.py`, `run_app.py`):** predicción en vivo por CLI y dashboard interactivo en Streamlit con gráfico de 30 días + mañana y sección de transparencia del modelo.
+6. **Pruebas offline (`tests/`):** 18 pruebas unitarias 100 % offline cubriendo extracción, ausencia de fuga de datos, split cronológico estricto e inferencia.
+
+### Resultados reales obtenidos
+- **Datos descargados:** 4.384 registros diarios (`2023-12-11` a `2026-12-10`) -> **4.352** filas ML (`7.12 %` eventos extremos).
+- **Split cronológico:** Train `3.480` filas (`2023-12-18` a `2026-05-05`) | Test `872` filas (`2026-05-06` a `2026-12-09`).
+- **Regresión ganador:** `ridge` (`MAE = 1.6722 °C`, `RMSE = 2.2383 °C` vs Baseline `RMSE = 2.4869 °C`).
+- **Clasificación ganador:** `hist_gradient_boosting` (`F1 = 0.4016`, `Recall = 0.6125`, `ROC-AUC = 0.8531` vs Baseline `ROC-AUC = 0.7448`).
+- **Predicciones reales (`2026-12-12 -> 2026-12-13`):**
+  - **Santiago:** `24.5 °C` · Prob. extremo `2.4 %` · Estado `Normal`.
+  - **Temuco:** `19.8 °C` · Prob. extremo `4.2 %` · Estado `Normal`.
+- **Calidad:** `ruff check .` limpio, `pytest -v` con `18 passed` (0 advertencias) y verificación visual en vivo de `app.py` sin errores.

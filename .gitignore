@@ -1,0 +1,28 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[codz]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Entorno virtual
+.venv/
+venv/
+
+# Spyder / IDE
+.spyderproject
+.spyproject
+.vscode/
+
+# Datos crudos, procesados y artefactos binarios de modelos
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+models/*.joblib
+!models/.gitkeep
+!models/metrics.json
+
+# Secretos locales
+.env
+.streamlit/secrets.toml
