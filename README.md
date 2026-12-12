@@ -1,86 +1,85 @@
-# openmeteo-clima-ml
+# openmeteo-clima-ml — ClimaLab Chile (MOS + ML)
 
-Proyecto de **Machine Learning reproducible en Python** que consume datos climáticos diarios desde la API pública de **Open-Meteo** para 4 ciudades chilenas con climas contrastantes (**Antofagasta**, **Santiago**, **Temuco** y **Punta Arenas**), construye variables temporales sin fuga de datos (*data leakage*), entrena y evalúa modelos con validación estrictamente cronológica y expone predicciones en vivo en una aplicación web con **Streamlit**.
+Sistema reproducible de **Machine Learning meteorológico en Python** inspirado en prácticas operativas de **post-procesamiento MOS (Model Output Statistics)**, **regresión cuantílica conformalizada (CQR)** y **calibración probabilística**. Consume 15 variables atmosféricas diarias desde **Open-Meteo** para 4 estaciones chilenas (**Antofagasta**, **Santiago**, **Temuco** y **Punta Arenas**), construye **58 variables físicas sin fuga de datos**, entrena y calibra modelos en **4 iteraciones documentadas** con división estrictamente cronológica y expone resultados y diagnósticos en una aplicación web interactiva (**ClimaLab Chile** en Streamlit + Plotly).
 
-> **Stack principal:** Python 3 · Requests · Pandas · NumPy · scikit-learn · Joblib · Matplotlib (`Agg`) · Streamlit · Pytest · Ruff
+> **Stack principal:** Python 3 · Requests · Pandas · NumPy · scikit-learn · Joblib · Plotly · Streamlit · Matplotlib · Pytest · Ruff
 
 ---
 
-## Problema que resuelve
+## Qué predice el sistema (D+1)
 
-A partir del historial climático disponible hasta el día `t` en una ciudad de Chile, el sistema predice dos objetivos para el día siguiente (`D+1`):
-
-1. **Regresión (`target_temp_max_next_day`):** temperatura máxima esperada mañana (°C).
-2. **Clasificación (`target_extreme_next_day`):** probabilidad de que mañana ocurra un **evento climático extremo**, definido por al menos una de estas reglas:
+1. **Pronóstico probabilístico de temperatura máxima (`target_temp_max_next_day`):**
+   - Estimación puntual mediante **Ensemble MOS** (`VotingRegressor`: `Ridge` + `HistGradientBoostingRegressor` + `ExtraTreesRegressor`).
+   - **Intervalo de confianza 80 % (`P10–P90`)** entrenado con pérdida cuantílica (`loss="quantile"`) y calibrado con **Conformalized Quantile Regression (CQR)** sobre validación cronológica.
+2. **Probabilidad calibrada de evento climático extremo (`target_extreme_next_day`) + desglose por amenaza:**
    - **Ola de calor:** `temp_max >= 33.0 °C`
    - **Helada:** `temp_min <= 0.0 °C`
    - **Lluvia fuerte:** `precipitation_sum >= 20.0 mm`
 
 ---
 
-## Arquitectura del flujo ML
+## Arquitectura por capas
 
 ```mermaid
 flowchart LR
-    A["Open-Meteo Archive API"] --> B["extract.py"]
+    A["Open-Meteo Archive API (15 variables)"] --> B["extract.py"]
     B --> C["data/raw/*.json"]
-    C --> D["features.py (lags + rolling sin fuga)"]
+    C --> D["features.py (58 variables físicas sin fuga)"]
     D --> E["data/processed/dataset_ml.csv"]
-    E --> F["train.py (split cronológico 80/20)"]
-    F --> G["models/reg_model.joblib + clf_model.joblib + metrics.json"]
+    E --> F["train.py (4 iteraciones MOS + CQR + OOF)"]
+    F --> G["models/*.joblib + metrics.json + diagnostics.json"]
     G --> H["predict.py + Open-Meteo Forecast API"]
-    H --> I["app.py / run_app.py (Streamlit)"]
+    H --> I["app.py / run_app.py (ClimaLab Chile — 2 vistas interactivas)"]
 ```
 
 | Módulo | Responsabilidad principal | Salida |
 | --- | --- | --- |
-| `src/clima_ml/config.py` | Rutas, coordenadas de las 4 ciudades, URLs de Open-Meteo, lista de features y umbrales extremos. | Configuración global |
-| `src/clima_ml/extract.py` | Descarga histórica de 3 años (`archive`) y últimos 14 días reales (`forecast`) con manejo de errores/timeouts. | `data/raw/*.json` |
-| `src/clima_ml/features.py` | Rezagos (`1, 2, 3, 7` días), medias móviles (`3, 7` días), estacionalidad `sin/cos` y targets `D+1` por ciudad sin fuga. | `data/processed/dataset_ml.csv` |
-| `src/clima_ml/train.py` | División cronológica estricta (80 % pasado / 20 % futuro), comparación baseline vs `Pipeline` de `scikit-learn`. | `models/*.joblib` + `models/metrics.json` |
-| `src/clima_ml/predict.py` | Inferencia D+1 combinando modelos entrenados y los últimos días reales de Open-Meteo. | Predicción + estado de alerta |
-| `app.py` / `run_app.py` | Interfaz web interactiva en Streamlit (predicción, gráfico 30 días + mañana y transparencia de métricas). | App local (`http://localhost:8501`) |
+| `src/clima_ml/config.py` | Rutas, estaciones chilenas (coordenadas y elevación), 15 variables Open-Meteo, 58 features y umbrales extremos. | Configuración global |
+| `src/clima_ml/extract.py` | Descarga histórica (3 años, Archive API) y últimos 21 días reales (Forecast API) con manejo de errores/timeouts. | `data/raw/*.json` |
+| `src/clima_ml/features.py` | Tendencias barométricas ($\Delta P$), depresión del punto de rocío, vectores de viento (`sin/cos`), anomalía térmica 14d, volatilidad 7d, armónicos estacionales y targets `D+1` sin fuga. | `data/processed/dataset_ml.csv` |
+| `src/clima_ml/train.py` | Split cronológico estricto (`Train-Fit` / `Validación` / `Holdout Test`), 4 iteraciones comparadas contra baseline, CQR `P10–P90`, `TimeSeriesSplit` OOF y diagnósticos completos. | `models/*.joblib`, `metrics.json`, `diagnostics.json` |
+| `src/clima_ml/predict.py` | Inferencia `D+1` con banda `P10–P90`, probabilidades por amenaza y simulador *What-If* en vivo. | Diccionario estructurado |
+| `src/clima_ml/ui_charts.py` | 13 gráficos interactivos Plotly con paleta atmosférica diurna para ambas pestañas. | Figuras Plotly testeables |
+| `app.py` / `run_app.py` | **ClimaLab Chile** (tema luminoso atmosférico): Pestaña 1 **Clima y Pronóstico** y Pestaña 2 **Motor ML y Diagnóstico**. | App web (`http://localhost:8501`) |
 
 ---
 
-## Estructura del proyecto
+## Evolución de las 4 iteraciones de modelado (Holdout Test futuro)
 
-```text
-openmeteo-clima-ml/
-├── AGENTS.md
-├── README.md
-├── pytest.ini
-├── requirements.txt
-├── app.py
-├── run_app.py
-├── data/
-│   ├── raw/
-│   └── processed/
-├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── DECISIONS.md
-│   └── BITACORA.md
-├── models/
-│   └── metrics.json
-├── src/
-│   └── clima_ml/
-│       ├── __init__.py
-│       ├── config.py
-│       ├── extract.py
-│       ├── features.py
-│       ├── train.py
-│       └── predict.py
-└── tests/
-    ├── conftest.py
-    ├── test_extract.py
-    ├── test_features.py
-    ├── test_train.py
-    └── test_predict.py
-```
+Dataset: **4.352** días (`2023-12-18` a `2026-12-09`) · **Train-Fit:** 2.260 filas · **Validación estacional:** 1.220 filas · **Holdout Test futuro:** 872 filas (`2026-05-06` a `2026-12-09`).
+
+| Etapa / Iteración | Features | MAE (°C) | RMSE (°C) | R² | F1 | ROC-AUC | PR-AUC | Brier |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline (persistencia: mañana = hoy) | — | 1.825 | 2.487 | 0.854 | 0.534 | 0.7448 | 0.3278 | 0.0860 |
+| Iter. 1 — Base inicial (`Ridge` + `LogReg balanced`) | 24 | 1.672 | 2.238 | 0.882 | 0.286 | 0.7843 | 0.2327 | 0.2434 |
+| Iter. 2 — Física atmosférica (presión, rocío, radiación) | 58 | 1.637 | 2.177 | 0.888 | 0.482 | 0.8665 | 0.5480 | 0.0808 |
+| Iter. 3 — Ensemble MOS + Tuning + Cuantiles `P10–P90` | 58 | **1.595** | **2.136** | **0.892** | 0.330 | **0.9009** | **0.5825** | **0.0578** |
+| **Iter. 4 — OOF `TimeSeriesSplit` + CQR + Umbral (`0.22`)** | **58** | **1.595** | **2.136** | **0.892** | **0.543** | **0.9009** | **0.5825** | **0.0578** |
+
+- **Cobertura empírica del intervalo 80 % CQR (`P10–P90`) en Test:** **`78.7 %`** (ancho promedio `5.2 °C`, corregido desde `71.4 %` inicial mediante margen conformal CQR en validación).
 
 ---
 
-## Instalación
+## Interfaz web interactiva (`ClimaLab Chile`)
+
+La aplicación cuenta con diseño temático atmosférico (paleta diurna celeste/pizarra configurada en `.streamlit/config.toml`) dividido en **2 vistas especializadas**:
+
+1. **`🌤️ Clima y Pronóstico`:**
+   - Banner meteorológico con temperatura predicha `D+1`, banda `P10–P90`, estado de alerta y 5 tarjetas sinópticas observadas (presión, humedad/rocío, radiación/nubes, lluvia/ráfagas).
+   - **Gauge interactivo de riesgo** + **desglose por amenaza** (Ola de calor, Helada, Lluvia fuerte).
+   - **Mapa nacional interactivo** comparando en vivo las 4 estaciones chilenas.
+   - **Meteograma sinóptico multivariable** (14/30/60 días) con cono `P10–P90` y selector de variable atmosférica secundaria.
+   - **Simulador interactivo *What-If*:** modifica temperatura, presión, lluvia y nubosidad de hoy para observar en vivo el impacto en `D+1`.
+2. **`⚙️ Motor ML y Diagnóstico`:**
+   - Evolución visual de las 4 iteraciones y benchmark completo de candidatos.
+   - Línea de tiempo del split cronológico (`Train-Fit` / `Validación` / `Test`) y prevalencia por ciudad.
+   - **Permutation Importance** (Regresión y Clasificación).
+   - Diagnóstico de regresión (*Real vs Predicho*, *Residuales por estación* y validación visual de bandas `P10–P90` en los últimos 90 días de Test).
+   - Curvas **ROC**, **Precision-Recall**, **Calibración** y **Simulador interactivo de umbral** con Matriz de Confusión recalculada en vivo sobre Test.
+
+---
+
+## Instalación y ejecución
 
 ### Windows (PowerShell)
 
@@ -106,37 +105,18 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### Configuración en Spyder
-
-1. Ve a **Herramientas > Preferencias > Intérprete de Python** (*Tools > Preferences > Python interpreter*).
-2. Elige el intérprete de tu entorno virtual (`.venv\Scripts\python.exe` en Windows o `.venv/bin/python` en Linux/macOS).
-3. Agrega la carpeta `src` en **Herramientas > Administrador de PYTHONPATH** (o crea `.venv/Lib/site-packages/clima_ml.pth` apuntando a `src`).
-4. Abre una nueva consola IPython.
-
----
-
-## Ejecución paso a paso
-
-Con el entorno virtual activo (y `$env:PYTHONPATH = "src"` si no usas `.pth`):
+### Entrenar y ejecutar
 
 ```powershell
-# 1. Descargar 3 años de historia diaria desde Open-Meteo (4 ciudades)
 python -m clima_ml.extract
-
-# 2. Construir dataset_ml.csv con variables temporales sin fuga de datos
 python -m clima_ml.features
-
-# 3. Entrenar y evaluar modelos con split cronológico 80/20
 python -m clima_ml.train
-
-# 4. Probar predicción en consola
 python -m clima_ml.predict --city santiago
-python -m clima_ml.predict --city temuco
 ```
 
-### Levantar la aplicación interactiva en Streamlit
+### Abrir la aplicación web (`ClimaLab Chile`)
 
-- **Recomendado (terminal o F5 en Spyder):**
+- **Desde terminal o con F5 en Spyder:**
   ```powershell
   python run_app.py
   ```
@@ -145,35 +125,7 @@ python -m clima_ml.predict --city temuco
   streamlit run app.py
   ```
 
----
-
-## Resultados de evaluación (split cronológico real)
-
-Dataset: **4.352** registros diarios (`2023-12-18` a `2026-12-09`) · Train: **3.480** filas (`2023-12-18` a `2026-05-05`) · Test: **872** filas (`2026-05-06` a `2026-12-09`).
-
-### Regresión — Temperatura máxima D+1 (`target_temp_max_next_day`)
-
-| Modelo | MAE (°C) | RMSE (°C) | Estado |
-| --- | ---: | ---: | --- |
-| Baseline (persistencia: mañana = hoy) | 1.8250 | 2.4869 | Referencia |
-| **`ridge`** | **1.6722** | **2.2383** | **Ganador (`reg_model.joblib`)** |
-| `hist_gradient_boosting` | 1.7180 | 2.2604 | Candidato |
-
-### Clasificación — Evento climático extremo D+1 (`target_extreme_next_day`)
-
-| Modelo | F1 | Precision | Recall | ROC-AUC | Estado |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Baseline (persistencia de hoy) | 0.5342 | 0.5309 | 0.5375 | 0.7448 | Referencia |
-| `logistic_regression` (`balanced`) | 0.2857 | 0.1689 | 0.9250 | 0.7843 | Candidato |
-| **`hist_gradient_boosting`** (`balanced`) | **0.4016** | **0.2988** | **0.6125** | **0.8531** | **Ganador (`clf_model.joblib`)** |
-
-*Nota sobre desbalanceo:* solo el `6.6 %` de los días de entrenamiento y el `9.2 %` de prueba son extremos. `hist_gradient_boosting` logra un `ROC-AUC = 0.8531` muy superior al baseline (`0.7448`) y mayor `Recall` (`61.3 %`), mientras que el umbral de alerta puede calibrarse en vivo en `app.py` (slider `0.30`–`0.80`) según la tolerancia a falsas alarmas.
-
----
-
-## Calidad de código y pruebas offline
-
-Todas las pruebas bloquean el tráfico HTTP real en `tests/conftest.py` y verifican extracción con mocks, ausencia de fuga de datos temporal y entre ciudades, split cronológico estricto (`max(train_date) < min(test_date)`) e inferencia offline.
+### Calidad de código y pruebas offline
 
 ```powershell
 ruff check .
@@ -181,22 +133,9 @@ ruff format --check .
 pytest -v
 ```
 
-### Exploración rápida en Spyder
-
-```python
-import json
-import pandas as pd
-
-df_ml = pd.read_csv("data/processed/dataset_ml.csv")
-with open("models/metrics.json", encoding="utf-8") as f:
-    metricas = json.load(f)
-
-print(df_ml.shape)
-print(df_ml["target_extreme_next_day"].value_counts(normalize=True))
-```
-
 ---
 
-## Fuente de datos
+## Fuente de datos y referencias metodológicas
 
-- [Open-Meteo Historical Weather & Forecast APIs](https://open-meteo.com/) (uso gratuito sin clave API).
+- **Datos meteorológicos:** [Open-Meteo Historical Weather & Forecast APIs](https://open-meteo.com/).
+- **Enfoque metodológico:** post-procesamiento estadístico **MOS** (ECMWF/NOAA), **Conformalized Quantile Regression (CQR)** para intervalos calibrados y validación temporal estricta sin fugas.

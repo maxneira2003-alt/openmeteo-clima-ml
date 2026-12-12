@@ -19,3 +19,16 @@
   - **Santiago:** `24.5 °C` · Prob. extremo `2.4 %` · Estado `Normal`.
   - **Temuco:** `19.8 °C` · Prob. extremo `4.2 %` · Estado `Normal`.
 - **Calidad:** `ruff check .` limpio, `pytest -v` con `18 passed` (0 advertencias) y verificación visual en vivo de `app.py` sin errores.
+
+---
+
+## 2026-12-12 – Mejora mayor: Motor ML MOS (4 iteraciones + CQR) y rediseño `ClimaLab Chile`
+
+### Iteraciones y mejoras aplicadas
+1. **Variables atmosféricas (15 variables Open-Meteo → 58 features sin fuga):** presión superficial, tendencias barométricas (`1d/3d`), punto de rocío, depresión del punto de rocío, humedad, nubosidad, radiación solar, ET0, ráfagas, dirección de viento (`sin/cos`), anomalía térmica `14d`, volatilidad `7d` y armónicos estacionales.
+2. **Regresión Ensemble MOS + CQR (`P10–P90`):** `ensemble_mos` bajó `RMSE` de `2.487 °C` (baseline) y `2.238 °C` (v1) a **`2.136 °C`** (`MAE = 1.595 °C`, `R² = 0.892`). La calibración conformal CQR corrigió la cobertura `P10–P90` de `71.4 %` a **`78.7 %`**.
+3. **Clasificación + Umbral OOF (`TimeSeriesSplit`) + Amenazas individuales:** `extra_trees_optimizado` (umbral `0.22` vía OOF sin tocar Test) alcanzó **`F1 = 0.543`**, **`ROC-AUC = 0.9009`**, **`PR-AUC = 0.5825`** y **`Brier = 0.0578`**, superando al baseline en todas las métricas.
+4. **Nueva interfaz `ClimaLab Chile` (tema luminoso atmosférico + Plotly):**
+   - Pestaña **Clima y Pronóstico:** hero atmosférico con banda `P10–P90`, 5 tarjetas sinópticas, gauge de riesgo + desglose por amenaza, mapa nacional de las 4 estaciones, meteograma multivariable (14/30/60d) y simulador *What-If* en vivo.
+   - Pestaña **Motor ML y Diagnóstico:** evolución de las 4 iteraciones, split cronológico, *Permutation Importance*, residuales, validación de bandas `P10–P90`, curvas ROC/PR/calibración y matriz de confusión interactiva por umbral.
+5. **Verificación final:** `ruff check .` limpio, `19 passed` en `pytest -v` (0 advertencias) y verificación visual interactiva en vivo de ambas pestañas sin errores.

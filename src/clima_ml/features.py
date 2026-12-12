@@ -1,4 +1,4 @@
-"""Ingenieria de variables temporales sin fuga de datos (data leakage)."""
+"""Ingenieria de variables atmosfericas y temporales sin fuga de datos."""
 
 import argparse
 import json
@@ -12,24 +12,32 @@ import numpy as np
 import pandas as pd
 
 from clima_ml.config import (
+    API_TO_INTERNAL_COLUMN,
+    BASIC_NUMERIC_FEATURE_COLUMNS,
+    CITIES,
     CLF_TARGET_COL,
     DATASET_ML_PATH,
     FEATURE_COLUMNS,
+    FROST_TARGET_COL,
     FROST_THRESHOLD_C,
+    HEAT_TARGET_COL,
     HEAT_THRESHOLD_C,
     HEAVY_RAIN_MM,
     LAG_DAYS,
     LAG_SOURCE_COLUMNS,
+    RAIN_TARGET_COL,
     RAW_DATA_DIR,
     REG_TARGET_COL,
     ROLLING_SOURCE_COLUMNS,
     ROLLING_WINDOWS,
+    SYNOPTIC_LAG_COLUMNS,
+    SYNOPTIC_LAG_DAYS,
 )
 from clima_ml.extract import OpenMeteoError, validate_daily_payload
 
 logger = logging.getLogger(__name__)
 
-BASE_DAILY_COLUMNS = [
+CORE_DAILY_COLUMNS = [
     "city",
     "date",
     "temp_max",
@@ -37,6 +45,22 @@ BASE_DAILY_COLUMNS = [
     "precipitation_sum",
     "wind_speed_max",
 ]
+
+OPTIONAL_ATMOSPHERIC_COLUMNS = [
+    "temp_mean",
+    "apparent_temp_max",
+    "precipitation_hours",
+    "wind_gusts_max",
+    "wind_direction_deg",
+    "solar_radiation_mj",
+    "et0_mm",
+    "humidity_mean",
+    "dew_point_mean",
+    "surface_pressure_hpa",
+    "cloud_cover_pct",
+]
+
+ALL_DAILY_COLUMNS = [*CORE_DAILY_COLUMNS, *OPTIONAL_ATMOSPHERIC_COLUMNS]
 
 
 @dataclass(frozen=True)
@@ -71,21 +95,20 @@ def city_daily_payload_to_dataframe(
     """Convierte un payload diario de Open-Meteo para una ciudad a DataFrame."""
     validated = validate_daily_payload(payload)
     daily = validated["daily"]
-    df = pd.DataFrame(
-        {
-            "city": city,
-            "date": daily["time"],
-            "temp_max": pd.to_numeric(daily["temperature_2m_max"], errors="coerce"),
-            "temp_min": pd.to_numeric(daily["temperature_2m_min"], errors="coerce"),
-            "precipitation_sum": pd.to_numeric(
-                daily["precipitation_sum"], errors="coerce"
-            ),
-            "wind_speed_max": pd.to_numeric(
-                daily["wind_speed_10m_max"], errors="coerce"
-            ),
-        }
-    )
-    return df[BASE_DAILY_COLUMNS]
+    n_rows = len(daily["time"])
+
+    data: dict[str, Any] = {
+        "city": [city] * n_rows,
+        "date": daily["time"],
+    }
+    for api_name, internal_name in API_TO_INTERNAL_COLUMN.items():
+        if api_name in daily:
+            data[internal_name] = pd.to_numeric(daily[api_name], errors="coerce")
+        else:
+            data[internal_name] = np.full(n_rows, np.nan, dtype=float)
+
+    df = pd.DataFrame(data)
+    return df[ALL_DAILY_COLUMNS]
 
 
 def raw_bundle_to_dataframe(bundle: dict[str, Any]) -> pd.DataFrame:
@@ -108,7 +131,7 @@ def raw_bundle_to_dataframe(bundle: dict[str, Any]) -> pd.DataFrame:
         .drop_duplicates(subset=["city", "date"], keep="last")
         .reset_index(drop=True)
     )
-    return combined[BASE_DAILY_COLUMNS]
+    return combined[ALL_DAILY_COLUMNS]
 
 
 def is_extreme_event(
@@ -132,25 +155,36 @@ def build_feature_frame(
     *,
     include_targets: bool = True,
 ) -> pd.DataFrame:
-    """Genera variables temporales por ciudad sin fuga de datos del futuro.
+    """Genera variables atmosfericas, sinopticas y temporales sin fuga de datos.
 
-    Si `include_targets=True`, agrega los objetivos del dia siguiente (`t+1`)
-    y descarta filas con nulos en features o targets.
-    Si `include_targets=False` (inferencia), conserva hasta el ultimo dia `t`.
+    Todas las variables del dia `t` dependen exclusivamente de `<= t` por ciudad.
+    Los objetivos (`t+1`) se calculan validando dias calendario consecutivos.
     """
-    missing = [col for col in BASE_DAILY_COLUMNS if col not in df.columns]
+    missing = [col for col in CORE_DAILY_COLUMNS if col not in df.columns]
     if missing:
         raise ValueError(f"Faltan columnas base para features: {missing}")
 
+    target_cols = [
+        REG_TARGET_COL,
+        CLF_TARGET_COL,
+        HEAT_TARGET_COL,
+        FROST_TARGET_COL,
+        RAIN_TARGET_COL,
+    ]
     if df.empty:
         cols = ["date", *FEATURE_COLUMNS]
         if include_targets:
-            cols.extend([REG_TARGET_COL, CLF_TARGET_COL])
+            cols.extend(target_cols)
         return pd.DataFrame(columns=cols)
 
-    working = df[BASE_DAILY_COLUMNS].copy()
+    working = df.copy()
+    for opt_col in OPTIONAL_ATMOSPHERIC_COLUMNS:
+        if opt_col not in working.columns:
+            working[opt_col] = np.nan
+
+    working = working[ALL_DAILY_COLUMNS].copy()
     working["date_dt"] = pd.to_datetime(working["date"], errors="coerce")
-    for num_col in ("temp_max", "temp_min", "precipitation_sum", "wind_speed_max"):
+    for num_col in [*CORE_DAILY_COLUMNS[2:], *OPTIONAL_ATMOSPHERIC_COLUMNS]:
         working[num_col] = pd.to_numeric(working[num_col], errors="coerce")
 
     working = (
@@ -161,7 +195,26 @@ def build_feature_frame(
     )
 
     working["date"] = working["date_dt"].dt.strftime("%Y-%m-%d")
+
+    # Respaldo fisico si temp_mean no venia en un dataset sintetico minimo
+    working["temp_mean"] = working["temp_mean"].fillna(
+        (working["temp_max"] + working["temp_min"]) / 2.0
+    )
     working["temp_range"] = working["temp_max"] - working["temp_min"]
+    working["dewpoint_depression"] = working["temp_mean"] - working["dew_point_mean"]
+    working["gust_factor"] = working["wind_gusts_max"] - working["wind_speed_max"]
+
+    wind_rad = np.deg2rad(working["wind_direction_deg"])
+    working["wind_dir_sin"] = np.sin(wind_rad)
+    working["wind_dir_cos"] = np.cos(wind_rad)
+
+    # Metadatos estaticos de estacion (topografia y latitud)
+    working["latitude"] = working["city"].map(
+        lambda key: CITIES[key].latitude if key in CITIES else np.nan
+    )
+    working["elevation_m"] = working["city"].map(
+        lambda key: CITIES[key].elevation_m if key in CITIES else np.nan
+    )
 
     grouped = working.groupby("city", sort=False)
 
@@ -170,21 +223,53 @@ def build_feature_frame(
         for lag in LAG_DAYS:
             working[f"{col}_lag_{lag}"] = grouped[col].shift(lag)
 
-    # Promedios moviles usando solo informacion hasta el dia t por ciudad
+    for col in SYNOPTIC_LAG_COLUMNS:
+        for lag in SYNOPTIC_LAG_DAYS:
+            working[f"{col}_lag_{lag}"] = grouped[col].shift(lag)
+
+    # Tendencias barometricas y termicas (deltas estrictamente pasados)
+    working["pressure_diff_1d"] = grouped["surface_pressure_hpa"].diff(1)
+    working["pressure_diff_3d"] = grouped["surface_pressure_hpa"].diff(3)
+    working["temp_max_diff_1d"] = grouped["temp_max"].diff(1)
+    working["temp_min_diff_1d"] = grouped["temp_min"].diff(1)
+    working["humidity_diff_1d"] = grouped["humidity_mean"].diff(1)
+
+    # Promedios moviles, volatilidad y acumulados usando solo informacion <= t
     for col in ROLLING_SOURCE_COLUMNS:
         for window in ROLLING_WINDOWS:
             working[f"{col}_roll_mean_{window}"] = grouped[col].transform(
                 lambda series, w=window: series.rolling(window=w, min_periods=w).mean()
             )
 
-    # Estacionalidad ciclica basada en el dia del ano
+    working["pressure_roll_mean_7"] = grouped["surface_pressure_hpa"].transform(
+        lambda series: series.rolling(window=7, min_periods=3).mean()
+    )
+    working["temp_max_roll_std_7"] = grouped["temp_max"].transform(
+        lambda series: series.rolling(window=7, min_periods=4).std()
+    )
+    roll_mean_14 = grouped["temp_max"].transform(
+        lambda series: series.rolling(window=14, min_periods=7).mean()
+    )
+    working["temp_max_anomaly_14d"] = working["temp_max"] - roll_mean_14
+    working["precip_sum_3d"] = grouped["precipitation_sum"].transform(
+        lambda series: series.rolling(window=3, min_periods=3).sum()
+    )
+    working["precip_sum_7d"] = grouped["precipitation_sum"].transform(
+        lambda series: series.rolling(window=7, min_periods=7).sum()
+    )
+
+    # Armonicos estacionales (primer y segundo orden)
     day_of_year = working["date_dt"].dt.day_of_year.astype(float)
     angle = 2.0 * math.pi * day_of_year / 365.25
     working["day_of_year_sin"] = np.sin(angle)
     working["day_of_year_cos"] = np.cos(angle)
+    working["day_of_year_sin2"] = np.sin(2.0 * angle)
+    working["day_of_year_cos2"] = np.cos(2.0 * angle)
 
     output_cols = ["date", *FEATURE_COLUMNS]
-    required_cols = [*FEATURE_COLUMNS]
+    # Exige no-nulos en variables basicas/lags; columnas atmosfericas opcionales
+    # pueden imputarse en el Pipeline si vienen vacias en tests sinteticos minimos.
+    required_cols = ["city", *BASIC_NUMERIC_FEATURE_COLUMNS]
 
     if include_targets:
         next_temp_max = grouped["temp_max"].shift(-1)
@@ -192,7 +277,6 @@ def build_feature_frame(
         next_precip = grouped["precipitation_sum"].shift(-1)
         next_date = grouped["date_dt"].shift(-1)
 
-        # Garantiza que t+1 sea exactamente el dia calendario siguiente (sin saltos)
         is_consecutive = (next_date - working["date_dt"]).dt.days == 1
         valid_next = (
             is_consecutive
@@ -202,15 +286,30 @@ def build_feature_frame(
         )
 
         working[REG_TARGET_COL] = next_temp_max.where(valid_next)
+        working[HEAT_TARGET_COL] = (
+            (next_temp_max >= HEAT_THRESHOLD_C).astype(int).where(valid_next)
+        )
+        working[FROST_TARGET_COL] = (
+            (next_temp_min <= FROST_THRESHOLD_C).astype(int).where(valid_next)
+        )
+        working[RAIN_TARGET_COL] = (
+            (next_precip >= HEAVY_RAIN_MM).astype(int).where(valid_next)
+        )
         extreme_flags = is_extreme_event(next_temp_max, next_temp_min, next_precip)
         working[CLF_TARGET_COL] = extreme_flags.where(valid_next)
 
-        output_cols.extend([REG_TARGET_COL, CLF_TARGET_COL])
-        required_cols.extend([REG_TARGET_COL, CLF_TARGET_COL])
+        output_cols.extend(target_cols)
+        required_cols.extend(target_cols)
 
     cleaned = working.dropna(subset=required_cols).copy()
     if include_targets and not cleaned.empty:
-        cleaned[CLF_TARGET_COL] = cleaned[CLF_TARGET_COL].astype(int)
+        for int_target in (
+            CLF_TARGET_COL,
+            HEAT_TARGET_COL,
+            FROST_TARGET_COL,
+            RAIN_TARGET_COL,
+        ):
+            cleaned[int_target] = cleaned[int_target].astype(int)
 
     return (
         cleaned[output_cols]
@@ -243,10 +342,12 @@ def run_features(
 
     extreme_rate = float(ml_df[CLF_TARGET_COL].mean()) if not ml_df.empty else 0.0
     logger.info(
-        "Dataset ML generado (%s): filas_crudas=%d, filas_ml=%d, tasa_extremos=%.2f%% -> %s",
+        "Dataset ML generado (%s): filas_crudas=%d, filas_ml=%d, features=%d, "
+        "tasa_extremos=%.2f%% -> %s",
         source.name,
         len(raw_df),
         len(ml_df),
+        len(FEATURE_COLUMNS),
         extreme_rate * 100.0,
         dest,
     )
@@ -261,10 +362,10 @@ def run_features(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    """Parser CLI para generacion de variables y targets."""
+    """Parser CLI para generacion de variables atmosfericas y targets."""
     parser = argparse.ArgumentParser(
         prog="python -m clima_ml.features",
-        description="Construye dataset_ml.csv con variables temporales sin fuga de datos.",
+        description="Construye dataset_ml.csv con variables atmosfericas sin fuga.",
     )
     parser.add_argument(
         "--input",
@@ -313,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"Filas crudas: {result.raw_rows} | Filas ML: {result.ml_rows} | "
-        f"Tasa extremos: {result.extreme_rate:.2%}"
+        f"Features: {len(FEATURE_COLUMNS)} | Tasa extremos: {result.extreme_rate:.2%}"
     )
     print(result.output_path)
     return 0

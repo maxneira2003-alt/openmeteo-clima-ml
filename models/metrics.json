@@ -1,11 +1,22 @@
 {
-  "trained_at_utc": "2026-12-12T15:34:01+00:00",
+  "trained_at_utc": "2026-12-12T15:54:07+00:00",
   "dataset_rows": 4352,
+  "feature_count": 58,
   "train_rows": 3480,
+  "train_fit_rows": 2260,
+  "val_rows": 1220,
   "test_rows": 872,
   "test_ratio": 0.2,
   "train_date_range": [
     "2023-12-18",
+    "2026-05-05"
+  ],
+  "train_fit_date_range": [
+    "2023-12-18",
+    "2025-07-04"
+  ],
+  "val_date_range": [
+    "2025-07-05",
     "2026-05-05"
   ],
   "test_date_range": [
@@ -25,23 +36,40 @@
   },
   "extreme_rate_train": 0.0661,
   "extreme_rate_test": 0.0917,
+  "recommended_threshold": 0.22,
   "regression": {
     "target": "target_temp_max_next_day",
     "baseline_persistence": {
       "mae": 1.825,
-      "rmse": 2.4869
+      "rmse": 2.4869,
+      "r2": 0.8537
     },
     "models": {
       "ridge": {
-        "mae": 1.6722,
-        "rmse": 2.2383
+        "mae": 1.6355,
+        "rmse": 2.176,
+        "r2": 0.888
       },
       "hist_gradient_boosting": {
-        "mae": 1.718,
-        "rmse": 2.2604
+        "mae": 1.6327,
+        "rmse": 2.1771,
+        "r2": 0.8879
+      },
+      "extra_trees": {
+        "mae": 1.648,
+        "rmse": 2.2046,
+        "r2": 0.885
+      },
+      "ensemble_mos": {
+        "mae": 1.5952,
+        "rmse": 2.1356,
+        "r2": 0.8921
       }
     },
-    "winner": "ridge"
+    "winner": "ensemble_mos",
+    "interval_80_coverage": 0.7867,
+    "interval_80_avg_width_c": 5.25,
+    "cqr_margin_c": 0.448
   },
   "classification": {
     "target": "target_extreme_next_day",
@@ -49,22 +77,132 @@
       "f1": 0.5342,
       "precision": 0.5309,
       "recall": 0.5375,
-      "roc_auc": 0.7448
+      "roc_auc": 0.7448,
+      "pr_auc": 0.3278,
+      "brier": 0.086
     },
     "models": {
       "logistic_regression": {
+        "f1": 0.3505,
+        "precision": 0.2311,
+        "recall": 0.725,
+        "roc_auc": 0.8522,
+        "pr_auc": 0.456,
+        "brier": 0.1573
+      },
+      "hist_gradient_boosting": {
+        "f1": 0.4,
+        "precision": 0.7333,
+        "recall": 0.275,
+        "roc_auc": 0.8854,
+        "pr_auc": 0.5797,
+        "brier": 0.0562
+      },
+      "extra_trees": {
+        "f1": 0.3301,
+        "precision": 0.7391,
+        "recall": 0.2125,
+        "roc_auc": 0.9009,
+        "pr_auc": 0.5825,
+        "brier": 0.0578
+      },
+      "ensemble_mos": {
+        "f1": 0.32,
+        "precision": 0.8,
+        "recall": 0.2,
+        "roc_auc": 0.8946,
+        "pr_auc": 0.5927,
+        "brier": 0.0571
+      },
+      "extra_trees_optimizado": {
+        "f1": 0.5435,
+        "precision": 0.4808,
+        "recall": 0.625,
+        "roc_auc": 0.9009,
+        "pr_auc": 0.5825,
+        "brier": 0.0578
+      }
+    },
+    "winner": "extra_trees_optimizado",
+    "base_winner": "extra_trees",
+    "recommended_threshold": 0.22
+  },
+  "iterations": [
+    {
+      "iteration": 1,
+      "name": "Iteración 1 — Base inicial (24 features)",
+      "description": "Variables básicas de temperatura, lluvia y viento con lags; Ridge + LogisticRegression balanceada (umbral fijo 0.50).",
+      "feature_count": 24,
+      "regression": {
+        "mae": 1.6722,
+        "rmse": 2.2383,
+        "r2": 0.8815
+      },
+      "classification": {
         "f1": 0.2857,
         "precision": 0.1689,
         "recall": 0.925,
-        "roc_auc": 0.7843
-      },
-      "hist_gradient_boosting": {
-        "f1": 0.4016,
-        "precision": 0.2988,
-        "recall": 0.6125,
-        "roc_auc": 0.8531
+        "roc_auc": 0.7843,
+        "pr_auc": 0.2327,
+        "brier": 0.2434
       }
     },
-    "winner": "hist_gradient_boosting"
-  }
+    {
+      "iteration": 2,
+      "name": "Iteración 2 — Física atmosférica (58 features)",
+      "description": "Incorpora presión superficial, tendencia barométrica, punto de rocío, humedad, nubosidad, radiación solar, ET0, ráfagas y anomalía 14d.",
+      "feature_count": 58,
+      "regression": {
+        "mae": 1.6374,
+        "rmse": 2.1766,
+        "r2": 0.8879
+      },
+      "classification": {
+        "f1": 0.4821,
+        "precision": 0.4087,
+        "recall": 0.5875,
+        "roc_auc": 0.8665,
+        "pr_auc": 0.548,
+        "brier": 0.0808
+      }
+    },
+    {
+      "iteration": 3,
+      "name": "Iteración 3 — Ensemble MOS + Tuning + Cuantiles P10/P90",
+      "description": "Selección en validación cronológica: regresión=ensemble_mos, clasificación=extra_trees (probabilidades nativas, umbral 0.50) e intervalos cuantílicos P10–P90.",
+      "feature_count": 58,
+      "regression": {
+        "mae": 1.5952,
+        "rmse": 2.1356,
+        "r2": 0.8921
+      },
+      "classification": {
+        "f1": 0.3301,
+        "precision": 0.7391,
+        "recall": 0.2125,
+        "roc_auc": 0.9009,
+        "pr_auc": 0.5825,
+        "brier": 0.0578
+      }
+    },
+    {
+      "iteration": 4,
+      "name": "Iteración 4 — Calibración OOF (TimeSeriesSplit) + CQR + Umbral óptimo",
+      "description": "Re-entrenamiento en 100% train_full (3480 filas), margen conformal CQR (+-0.45 °C) y umbral óptimo (0.22) vía TimeSeriesSplit OOF sin tocar Test.",
+      "feature_count": 58,
+      "regression": {
+        "mae": 1.5952,
+        "rmse": 2.1356,
+        "r2": 0.8921
+      },
+      "classification": {
+        "f1": 0.5435,
+        "precision": 0.4808,
+        "recall": 0.625,
+        "roc_auc": 0.9009,
+        "pr_auc": 0.5825,
+        "brier": 0.0578
+      }
+    }
+  ]
 }

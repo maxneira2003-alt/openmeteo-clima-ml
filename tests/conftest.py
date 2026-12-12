@@ -103,14 +103,37 @@ def synthetic_daily_df() -> pd.DataFrame:
             if city == "temuco" and i % 9 == 0:
                 precip = 28.0
 
+            wind_speed = float(12.0 + rng.uniform(0, 20))
+            pressure = float(1013.0 - precip * 0.4 + rng.normal(0, 3.5))
+            humidity = float(
+                np.clip(62.0 + precip * 1.1 + rng.normal(0, 8.0), 15.0, 99.0)
+            )
+            t_mean = (t_max + t_min) / 2.0
+            dew_point = t_mean - (100.0 - humidity) / 5.0
+            cloud = float(
+                np.clip(35.0 + precip * 2.0 + rng.normal(0, 15.0), 0.0, 100.0)
+            )
+            solar = float(max(2.0, 24.0 - cloud * 0.16 + rng.normal(0, 1.5)))
+
             rows.append(
                 {
                     "city": city,
                     "date": day.isoformat(),
                     "temp_max": round(t_max, 2),
                     "temp_min": round(t_min, 2),
+                    "temp_mean": round(t_mean, 2),
+                    "apparent_temp_max": round(t_max - 0.5, 2),
                     "precipitation_sum": round(precip, 2),
-                    "wind_speed_max": round(float(12.0 + rng.uniform(0, 20)), 2),
+                    "precipitation_hours": round(min(24.0, precip * 0.4), 1),
+                    "wind_speed_max": round(wind_speed, 2),
+                    "wind_gusts_max": round(wind_speed * 1.6, 2),
+                    "wind_direction_deg": round(float(rng.uniform(0, 360)), 1),
+                    "solar_radiation_mj": round(solar, 2),
+                    "et0_mm": round(max(0.5, solar * 0.22), 2),
+                    "humidity_mean": round(humidity, 1),
+                    "dew_point_mean": round(dew_point, 2),
+                    "surface_pressure_hpa": round(pressure, 2),
+                    "cloud_cover_pct": round(cloud, 1),
                 }
             )
 
